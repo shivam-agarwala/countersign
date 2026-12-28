@@ -1,0 +1,4 @@
+vendor_id,legal_name,trade_name,country,entity_type,status,tax_id,pan,account_number,bank_code,email,phone,note
+V-101,Tarkesh Packworks Private Limited,Tarkesh Packworks,IN,company,approved,27ZZZCT1101K1ZX,ZZZCT1101K,50200061184410,HDFC0004410,accounts@tarkeshpackworks.example,+91 20 5550 0141,
+V-102,Ombrel Freight Lines LLP,Ombrel Freight,IN,firm,approved,33ZZZFO1103M1ZX,ZZZFO1103M,000405112093,ICIC0000004,finance@ombrelfreight.example,+91 44 5550 0113,
+V-103,Eastmoor Traders,Eastmoor Traders,IN,firm,blocked,27ZZZFE9901R1Z4,ZZZFE9901R,7012339911,YESB0000991,sales@eastmoor.example,+91 22 5550 0188,Blocked March 2026 after billing for goods that were never delivered

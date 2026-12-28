@@ -1,0 +1,235 @@
+{
+ "27ZZZCB4101K1Z9": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Brindle Packaging Pvt Ltd",
+   "trade_name": "Brindle",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "50200099110042",
+    "name": "BRINDLE PACKAGING PVT LTD"
+   },
+   {
+    "account": "50200099118888",
+    "name": "BRINDLE PACKAGING PVT LTD"
+   }
+  ]
+ },
+ "24ZZZCV4202M1ZP": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Verdane Textiles Pvt Ltd",
+   "trade_name": "Verdane",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "918020055210077",
+    "name": "VERDANE TEXTILES PVT LTD"
+   }
+  ]
+ },
+ "27ZZZPD4303N1Z6": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Vikrant Deshmukh",
+   "trade_name": "Deshmukh Engineering Works",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "38211900451",
+    "name": "VIKRANT DESHMUKH"
+   }
+  ]
+ },
+ "27ZZZFN4404P1ZB": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Nimbora Supplies LLP",
+   "trade_name": "Nimbora",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "7012339911",
+    "name": "NIMBORA SUPPLIES LLP"
+   }
+  ]
+ },
+ "29ZZZCH4505Q1ZF": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Halden Office Supplies Pvt Ltd",
+   "trade_name": "Halden",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "4312007799",
+    "name": "HALDEN OFFICE SUPPLIES PVT LTD"
+   }
+  ]
+ },
+ "07ZZZCC4606R1ZM": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Corvant Media Pvt Ltd",
+   "trade_name": "Corvant",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "000401556677",
+    "name": "ARJUN MEHRA"
+   },
+   {
+    "account": "000401559900",
+    "name": "CORVANT MEDIA PVT LTD"
+   }
+  ]
+ },
+ "GB999470712": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Ashgrove Analytics Ltd",
+   "trade_name": "Ashgrove",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "GB98ASHG60161331926819",
+    "name": "ASHGROVE ANALYTICS LTD"
+   }
+  ]
+ },
+ "27ZZZCS4808T1ZW": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Solvane Chemicals Pvt Ltd",
+   "trade_name": "Solvane",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "007263400021177",
+    "name": "SOLVANE CHEMICAL TRADING"
+   }
+  ]
+ },
+ "29ZZZCP4909U1ZR": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Pellmore Tools Pvt Ltd",
+   "trade_name": "Pellmore",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "4312007811",
+    "name": "PELLMORE TOOLS PVT LTD"
+   }
+  ],
+  "down_first": true
+ },
+ "24ZZZCT5010V1Z9": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Tamarisk Foods Pvt Ltd",
+   "trade_name": "Tamarisk",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "50200099110310",
+    "name": "TAMARISK FOODS PVT LTD"
+   }
+  ]
+ },
+ "27ZZZCL5111W1Z7": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Larkwell Castings Pvt Ltd",
+   "trade_name": "Larkwell",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "918020055550311",
+    "name": "HARBOURLINE FACTORS LTD"
+   }
+  ]
+ },
+ "27ZZZPK5212X1ZD": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Rohan Kulkarni",
+   "trade_name": "Kulkarni Print House",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "38211900512",
+    "name": "ROHAN KULKARNI"
+   }
+  ]
+ },
+ "27ZZZPM5313Y1Z7": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Zoya Mistry",
+   "trade_name": "Mistry Metal Works",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "50100555022314",
+    "name": "ZOYA MISTRY"
+   }
+  ]
+ },
+ "100000000000314": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Harrowgate Marine Trading FZE",
+   "trade_name": "Harrowgate",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "AE340330000010095550314",
+    "name": "HARROWGATE MARINE TRADING FZE"
+   }
+  ]
+ },
+ "DE000000315": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Tessaro Komponenten GmbH",
+   "trade_name": "Tessaro",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "000012345550315",
+    "name": "TESSARO KOMPONENTEN GMBH"
+   }
+  ]
+ },
+ "29ZZZCQ5616A1ZX": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Quillmark Labels Pvt Ltd",
+   "trade_name": "Quillmark",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "4312007816",
+    "name": "QUILLMARK LABELS PVT LTD"
+   }
+  ]
+ }
+}

@@ -1,0 +1,201 @@
+import io, json, os, sys, tempfile
+from datetime import date
+from pathlib import Path
+os.environ.update(COUNTERSIGN_VAR=tempfile.mkdtemp(), STAGE_PAUSE_MS="0", WATCHLIST="off")
+for k in ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "CASHFREE_CLIENT_ID", "CASHFREE_CLIENT_SECRET", "CASHFREE_PUBLIC_KEY", "CASHFREE_ENV"): os.environ.pop(k, None)
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import httpx, pytest
+from fastapi.testclient import TestClient
+from app import api, external, extract, identity as I, names, pipeline, questions as Q, rules, store, watchlist
+from app.main import app
+from app.testpacks import PACKS
+
+pipeline.submit = lambda r: [None for _ in pipeline.steps(r)]  # run at once, no queue
+P = store.POLICY
+
+
+@pytest.fixture
+def c(): return TestClient(app)
+
+
+def get(c, id): return c.get(f"/api/submissions/{id}").json()
+def go(c, key): return get(c, c.post(f"/api/tests/{key}").json()["id"])
+def upload(files): return {k: (n, b, "application/pdf") for k, (n, b) in files.items()}
+def send(c, form, files): return get(c, c.post("/api/submissions", data={"body": json.dumps({"form": form})}, files=upload(files) or {"none": ("x", b"")}).json()["id"])
+def problems(r): return {k["id"] for s in r["stages"] for k in s["checks"] if k["status"] in ("vendor", "person", "reject")}
+def ids(r): return {k["id"]: k for s in r["stages"] for k in s["checks"]}
+def form(**k): return pipeline.clean_form(api.pack("01_clean")[0]) | k
+def status(checks, id): return next((x["status"] for x in checks if x["id"] == id), None)
+def token(c, r): return store.get_run(c.cookies["ws"], r["id"])["token"]
+
+
+LEAD = {"01": None, "02": "identity", "03": None, "04": "blocked", "05": "wrong_document", "06": "holder", "07": "format", "08": "bank_real_name", "09": "outside_down", "10": "expired", "11": "third_party", "12": None, "13": "staff", "14": "sanctions", "15": "bank_country", "16": "format", "17": "no_identity"}
+
+
+@pytest.mark.parametrize("key,expect", [(p[0], p[4]) for p in PACKS])
+def test_every_test_vendor(c, key, expect):
+    r = go(c, key); d = r["decision"]; assert d["lead"] == LEAD[key[:2]] and r["status"] == expect.split(",")[0].lower(), d
+    if "Pending" in expect: assert d["waiting_on"] == expect.split(", ")[1]
+
+
+@pytest.mark.parametrize("key,end", [("02_two_businesses", "approved"), ("05_wrong_document", "approved"), ("07_wrong_country_format", "pending"), ("10_expired_licence", "approved"), ("16_gstin_typo", "approved")])
+def test_vendor_fixes_it(c, key, end):
+    r = go(c, key); assert c.post(f"/api/track/{token(c, r)}/test").status_code == 200
+    r = get(c, r["id"]); assert r["status"] == end and r["round"] == 2 and len(r["rounds"]) == 1
+
+
+# ---- the owner's rules: papers decide, not people
+def test_declared_family_is_approved_with_a_condition(c): r = go(c, "12_declared_family"); assert r["status"] == "approved" and "Neha Kulkarni" in r["decision"]["conditions"][0]
+def test_the_same_family_undeclared_is_held(c):
+    f, d = api.pack("13_hidden_family"); r = send(c, f | {"staff_link": "yes", "staff_name": "Farhan Mistry", "staff_relation": "Brother"}, d); assert r["status"] == "approved"
+    assert go(TestClient(app), "13_hidden_family")["decision"]["lead"] == "staff"
+def test_gstin_wrong_pan_right_asks_again(c): r = go(c, "16_gstin_typo"); assert r["decision"]["waiting_on"] == "vendor" and "PAN is valid" in r["decision"]["asks"][0]["text"]
+def test_no_valid_identity_is_rejected_but_may_apply_again(c):
+    r = go(c, "17_no_identity"); t = c.get("/api/track/" + token(c, r)).json(); assert t["state"] == "again" and "apply again" in " ".join(t["message"])
+    assert "retry" not in problems(go(c, "17_no_identity"))  # an honest second try is not held against them
+def test_typed_numbers_wrong_but_paper_right_is_not_a_rejection(c): f, d = api.pack("01_clean"); r = send(c, f | {"tax_id": "XX", "pan": "YY"}, d); assert r["status"] == "pending" and r["decision"]["waiting_on"] == "vendor"
+def test_no_gstin_needs_a_declaration_then_a_person(c):
+    f, d = api.pack("01_clean"); r = send(c, f | {"no_tax_id": "yes"}, {k: d[k] for k in ("pan", "bank")}); assert "missing_document" in problems(r) and "no_gstin" in problems(r)
+
+
+# ---- what the vendor may see and change
+def test_link_changes_only_what_was_asked(c):
+    r = go(c, "05_wrong_document"); u = f"/api/track/{token(c, r)}"
+    assert c.post(u, json={"form": {"account_number": "999", "legal_name": "Evil"}}).status_code == 422
+    _, files = api.pack("05_wrong_document", "fix"); c.post(u, data={"body": json.dumps({"form": {"account_number": "999"}})}, files=upload(files)); r = get(c, r["id"])
+    assert r["form"]["account_number"] == "4312007799" and r["status"] == "approved" and c.post(u, json={"form": {}}).status_code == 409
+
+
+@pytest.mark.parametrize("key,secret", [("06_company_personal_account", "someone else"), ("08_stolen_identity", "TRADING"), ("13_hidden_family", "Farhan"), ("14_sanctioned_owner", "sanction"), ("04_linked_to_blocked", "Eastmoor")])
+def test_vendor_is_never_told_about_suspicion(c, key, secret):
+    r = go(c, key); t = c.get("/api/track/" + token(c, r)).json(); assert t["state"] in ("review", "declined") and not t["asks"] and secret.lower() not in json.dumps(t).lower()
+    n = r["decision"]["vendor_note"]; assert secret.lower() not in json.dumps(n).lower() and "do not forward" in r["decision"]["message"]["to"]
+
+
+def test_person_can_ask_the_vendor(c):
+    r = go(c, "06_company_personal_account"); u, t = f"/api/submissions/{r['id']}/review", token(c, r); _, d = api.pack("06_company_personal_account")
+    assert c.post(u, json={"action": "ask", "reason": "Send the company account"}).status_code == 422  # nothing they could answer with
+    assert c.post(u, json={"action": "ask", "reason": "Send the company account", "document": True}).status_code == 200
+    q = c.get("/api/track/" + t).json(); assert q["state"] == "asked" and [x["slot"] for x in q["documents"]] == ["extra"]
+    c.post("/api/track/" + t, data={"body": "{}"}, files={"extra": ("x.pdf", d["bank"][1], "application/pdf")}); r = get(c, r["id"]); assert r["round"] == 2 and r["decision"]["lead"] == "holder" and r["asked"] is None
+
+
+def test_asked_for_the_right_account_it_can_still_be_approved(c, tmp_path):
+    r = go(c, "06_company_personal_account"); t = token(c, r); f, d = api.pack("06_company_personal_account"); assert r["ask_account"]
+    c.post(f"/api/submissions/{r['id']}/review", json={"action": "ask", "reason": "Give the company's own account", "account": True}); assert c.get("/api/track/" + t).json()["documents"][0]["slot"] == "bank"
+    from scripts.make_samples import cheque
+    new = f | {"account_holder": f["legal_name"], "account_number": "000401559900"}; cheque(tmp_path / "b.pdf", new)
+    c.post("/api/track/" + t, data={"body": json.dumps({"form": {k: new[k] for k in ("account_holder", "account_number")}})}, files={"bank": ("b.pdf", (tmp_path / "b.pdf").read_bytes(), "application/pdf")})
+    r = get(c, r["id"]); assert r["status"] == "approved" and r["form"]["payee"] == "", r["decision"]
+
+
+def test_invitation_lands_in_the_right_inbox(c):
+    t = c.get("/api/invite").json()["token"]; other = TestClient(app); f, d = api.pack("01_clean")
+    x = other.post("/api/submissions", data={"body": json.dumps({"form": f, "invite": t})}, files=upload(d)).json(); assert get(c, x["id"])["status"] == "approved" and not other.get("/api/submissions").json()["runs"]
+    assert other.get("/api/track/" + x["token"]).json()["state"] == "approved" and other.get("/api/track/" + x["token"]).json()["run"] is None
+    c.post("/api/reset"); assert c.get("/api/invite").json()["token"] == t and other.post("/api/submissions", json={"form": f, "invite": "nope"}).status_code == 404
+
+
+# ---- changing a bank account
+def test_bank_change_always_needs_a_call(c):
+    go(c, "01_clean"); x = c.get("/api/vendors/V-104/test").json()["form"]; pdf = c.get("/api/vendors/V-104/test/bank.pdf").content
+    r = get(c, c.post("/api/vendors/V-104/bank", data={"body": json.dumps({"form": x | {"phone": "+91 999", "legal_name": "Evil"}})}, files={"bank": ("b.pdf", pdf, "application/pdf")}).json()["id"])
+    assert problems(r) == {"bank_change"} and "0211" in r["decision"]["action"] and r["form"]["legal_name"] == "Brindle Packaging Pvt Ltd"
+    u = f"/api/submissions/{r['id']}/review"; assert c.post(u, json={"action": "approve", "reason": "looks fine"}).status_code == 422 and c.get("/api/vendors/V-104").json()["account_number"].endswith("0042")
+    assert c.post(u, json={"action": "approve", "reason": "they confirmed", "confirmed": True}).status_code == 200
+    v = c.get("/api/vendors/V-104").json(); assert v["account_number"].endswith("8888") and v["history"][0]["account_number"].endswith("0042")
+    assert c.post("/api/vendors/V-103/bank", json={"form": x}).status_code == 409  # blocked vendors cannot
+
+
+# ---- robustness
+def test_second_submission_is_not_a_second_vendor(c): go(c, "01_clean"); r = go(c, "01_clean"); assert r["decision"]["lead"] == "existing" and c.post(f"/api/submissions/{r['id']}/review", json={"action": "approve", "reason": "do it anyway", "confirmed": True}).status_code == 422
+def test_rejected_vendor_returning_with_a_new_account(c): go(c, "04_linked_to_blocked"); f, d = api.pack("04_linked_to_blocked"); assert "retry" in problems(send(c, f | {"account_number": "111122223333"}, d))
+def test_swapped_files_are_sorted_out(c): f, d = api.pack("01_clean"); r = send(c, f, {"tax": d["pan"], "pan": d["tax"], "bank": d["bank"]}); assert r["status"] == "approved" and "refiled" in ids(r)
+def test_empty_form(c): r = send(c, {}, {}); assert r["status"] == "rejected" and r["decision"]["lead"] == "no_identity"
+def test_broken_pdf(c): f, d = api.pack("01_clean"); assert problems(send(c, f, d | {"pan": ("p.pdf", b"%PDF-1.4 broken")})) == {"unreadable"}
+def test_not_a_document(c): assert c.post("/api/submissions", data={"body": "{}"}, files={"tax": ("a.pdf", b"hi")}).status_code == 415
+def test_bad_json(c): assert c.post("/api/submissions", content=b"{oops").status_code == 422
+def test_recheck_after_an_outage(c): r = go(c, "09_register_down"); assert r["can_recheck"]; c.post(f"/api/submissions/{r['id']}/recheck"); assert get(c, r["id"])["status"] == "approved"
+def test_isolation(c): r = go(c, "01_clean"); assert TestClient(app).get(f"/api/submissions/{r['id']}").status_code == 404
+def test_csv_cannot_run_formulas(c): send(c, {"legal_name": "=HYPERLINK(1)"}, {}); assert "'=HYPERLINK" in c.get("/api/export.csv").text
+
+
+def test_a_phone_photo_works(c):
+    import pypdfium2
+    f, d = api.pack("01_clean"); im = pypdfium2.PdfDocument(d["bank"][1])[0].render(scale=2.5).to_pil().convert("RGB"); b = io.BytesIO(); im.save(b, "JPEG", quality=85)
+    r = send(c, f, d | {"bank": ("cheque.jpg", b.getvalue())}); assert r["status"] == "approved" and r["documents"]["bank"]["method"] == "ocr"
+
+
+def test_three_strikes_goes_to_a_person():
+    bad = lambda: [rules.check("format", "x", "vendor", "d", "a")]
+    assert rules.decide(form(), bad(), 1, P)["waiting_on"] == "vendor" and rules.decide(form(), bad(), 3, P)["waiting_on"] == "us" and rules.decide(form(), bad(), 3, P, allowance=1)["waiting_on"] == "vendor"
+
+
+# ---- the form asks only what applies
+def test_questions_follow_the_vendor():
+    f = form(); assert set(Q.documents(f)) == {"tax", "pan", "bank", "quality"} and "owners" not in Q.fields(f)
+    assert "licence" in Q.documents(form(supply="food")) and {"labour", "insurance"} <= set(Q.documents(form(supply="labour"))) and "security" in Q.fields(form(supply="software", handles_data="yes"))
+    g = pipeline.clean_form({"country": "DE", "entity_type": "company", "treaty": "yes"}); assert {"incorporation", "trc", "form41", "nope"} <= set(Q.documents(g)) and "pan" not in Q.fields(g) and Q.fields(g)["owners"] == "must"
+def test_every_question_has_a_format_or_a_reader(): assert all(v[0] in Q.STEPS for v in Q.FIELDS.values()) and all(len(v) == 4 for v in Q.FIELDS.values())
+def test_plan_stops_bad_formats_and_only_warns_on_conflicts(c):
+    p = {x["key"]: x for x in c.post("/api/plan", json={"form": form(tax_id="27ZZZCB4101K1Z8")}).json()["fields"]}; assert p["tax_id"]["problem"]
+    p = {x["key"]: x for x in c.post("/api/plan", json={"form": form(pan="ZZZCB4101L")}).json()["fields"]}; assert p["pan"]["warning"] and not p["pan"]["problem"]
+
+
+# ---- single rules
+def test_gstin():
+    assert I.valid_tax_id("IN", "29AAZCS9478E1Z7") is None and "mistyped" in I.valid_tax_id("IN", "29AAZCS9478E1Z8") and "state code" in I.valid_tax_id("IN", "99AAZCS9478E1Z7")
+    assert all(I.valid_tax_id("IN", v["tax_id"]) is None and I.pan_in(v["tax_id"]) == v["pan"] for v in store._csv("vendors.csv"))
+def test_iban(): assert I.valid_iban("GB82 WEST 1234 5698 7654 32") and not I.valid_iban("GB82 WEST 1234 5698 7654 33")
+def test_names():
+    n = names.same_name; assert n("Brindle Packaging Pvt. Ltd.", "BRINDLE PACKAGING PRIVATE LIMITED") == "exact" and n("Verdane Textiles Pvt Ltd", "Verdane Textiles") == "kind" and n("Halden Office Supplies Pvt Ltd", "Halden Ofice Supplies Pvt Ltd") == "near" and n("Corvant Media Pvt Ltd", "Arjun Mehra") == "no"
+def test_pin_in_another_state(): assert status(rules.check_identity(form(postcode="560025"), {}), "state") == "vendor"
+def test_wrong_entity(): assert status(rules.check_identity(form(entity_type="proprietor"), {}), "entity") == "vendor"
+def test_cancelled_registration(): assert status(rules.compare(form(), {"tax": dict(extract.EMPTY if hasattr(extract, "EMPTY") else {k: None for k in extract.FIELDS}, tax_id=form()["tax_id"], legal_name=form()["legal_name"], status="Cancelled suo moto")}), "tax_status") == "reject"
+def test_expiry(): v = {"valid_until": "1 March 2026"}; assert status(rules.check_dates({"licence": v}, date(2026, 3, 2)), "expired") == "vendor" and status(rules.check_dates({"licence": v}, date(2026, 2, 20)), "expiring") == "info" and status(rules.check_dates({"licence": v}, date(2026, 1, 1)), "in_date") == "pass"
+def test_swift_from_the_wrong_country(): assert "Singapore" in rules.format_problems(form(bank_country="DE", bank_code="DBSSSGSG", account_number="DE89370400440532013000"))["bank_code"]
+def test_shared_account():
+    v = [dict(vendor_id="V-9", legal_name="Other Ltd", status="approved", tax_id="x", pan="y", account_number=form()["account_number"], bank_code=form()["bank_code"], phone="1", note="")]
+    assert status(rules.check_known(form(), v, [], []), "shared_account") == "person" and status(rules.check_known(form(), [v[0] | {"account_number": "1", "status": "blocked", "phone": form()["phone"]}], [], []), "blocked_phone") == "person"
+def test_letter_naming_another_company():
+    f, d = api.pack("11_finance_company"); f = pipeline.clean_form(f); none = {k: None for k in extract.FIELDS}
+    ev = {"bank": none | dict(account_holder=f["account_holder"], account_number=f["account_number"], bank_code=f["bank_code"]), "payee_letter": none | dict(legal_name=f["legal_name"], payee="Someone Else Ltd")}; assert status(rules.check_bank(f, ev), "payee_letter") == "vendor"
+
+
+# ---- outside sources, with the network replaced
+def reply(monkeypatch, fn): monkeypatch.setattr(external.httpx, "get", lambda url, **k: httpx.Response(200, json=fn(url), request=httpx.Request("GET", url)))
+def test_vies(monkeypatch):
+    reply(monkeypatch, lambda u: {"isValid": True, "userError": "VALID", "name": "ACME GMBH", "address": "---"}); x = external.lookup_vies("DE123456789"); assert x["state"] == "found" and x["legal_name"] == "ACME GMBH" and x["address"] is None
+    reply(monkeypatch, lambda u: {"isValid": False, "userError": "INVALID"}); assert external.lookup_vies("DE1")["state"] == "missing"
+    reply(monkeypatch, lambda u: {"isValid": False, "userError": "MS_UNAVAILABLE"}); assert external.lookup_vies("DE1")["state"] == "down"
+def test_real_vendor_without_a_provider_is_never_approved():
+    x = external.look_up(form(tax_id="29AAZCS9478E1Z7", pan="AAZCS9478E"), 0); assert x["tax"]["state"] == "off" and x["watch"]["state"] == "down" and status(rules.check_outside(form(), x), "outside_down") == "person"
+def cash(monkeypatch, body, code=200):
+    monkeypatch.setenv("CASHFREE_CLIENT_ID", "x"); monkeypatch.setenv("CASHFREE_CLIENT_SECRET", "y"); monkeypatch.setattr(external.time, "sleep", lambda s: None)
+    monkeypatch.setattr(external.httpx, "post", lambda url, **k: httpx.Response(code, json=body, request=httpx.Request("POST", url)))
+@pytest.mark.parametrize("body,code,state", [({"account_status": "VALID", "name_at_bank": "A LTD"}, 200, "valid"), ({"account_status": "INVALID", "account_status_code": "INVALID_ACCOUNT_FAIL"}, 200, "invalid"), ({"account_status": "INVALID", "account_status_code": "FRAUD_ACCOUNT"}, 200, "blocked"), ({"code": "authentication_failed"}, 401, "down"), ({}, 503, "down")])
+def test_cashfree_bank(monkeypatch, body, code, state): cash(monkeypatch, body, code); assert external.lookup_bank("1", "HDFC0001102")["state"] == state
+def test_cashfree_gst(monkeypatch): cash(monkeypatch, {"valid": True, "legal_name_of_business": "A LTD", "gst_in_status": "Cancelled"}); x = external.lookup_gst("x"); assert status(rules.check_outside(form(), {"tax": x, "bank": external.NA, "watch": external.NA}), "register_status") == "reject"
+def test_live_lookups_are_off_in_production(c, monkeypatch): cash(monkeypatch, {}); monkeypatch.setenv("CASHFREE_ENV", "production"); assert c.post("/api/try/bank", json={"a": "1", "b": "2"}).status_code == 403
+
+
+def test_screening(monkeypatch):
+    csv_text = "source,type,name,addresses,alt_names,dates_of_birth,nationalities\nSDN - X,Individual,\"DOE, Jonathan Q\",,\"SMYTHE, Alan\",1970-01-01,XX\nSDN - X,Entity,Blackfen Shipping LLC,,,,\nSDN - X,Vessel,Brindle Packaging,,,,\n"
+    n, i = watchlist._index(watchlist._rows(csv_text)); monkeypatch.setitem(watchlist._state, "names", n); monkeypatch.setitem(watchlist._state, "index", i); monkeypatch.setitem(watchlist._state, "count", len(n))
+    s = lambda *a: watchlist.screen(list(a), False)["state"]; assert s("Alan Smythe") == "hit" and s("Blackfen Shiping Ltd") == "hit" and s("Brindle Packaging Pvt Ltd", "Alan Jones") == "clear"
+    assert "another name for DOE, Jonathan Q, born 1970-01-01" in watchlist.screen(["Alan Smythe"], False)["hits"][0]["about"]
+
+
+# ---- the AI reader, with the network replaced
+def fake(monkeypatch, body, code=200):
+    monkeypatch.setenv("GEMINI_API_KEY", "x")
+    monkeypatch.setattr(extract.httpx, "post", lambda url, **k: httpx.Response(code, request=httpx.Request("POST", url), json={"candidates": [{"content": {"parts": [{"text": json.dumps(body(k["json"]["contents"][0]["parts"][0]["text"]) if body else None)}]}}]}))
+def ai(text):
+    f = form()
+    if "Cancelled cheque" in text: return dict(doc_type="bank", account_holder="BRINDLE PACKAGING PVT LTD", account_number=f["account_number"], bank_code=f["bank_code"])
+    if "Permanent Account Number details" in text: return dict(doc_type="pan", pan=f["pan"], legal_name=f["legal_name"])
+    return dict(doc_type="tax", tax_id=f["tax_id"], legal_name=f["legal_name"], status="Active")
+def test_ai_happy(c, monkeypatch): fake(monkeypatch, ai); r = go(c, "01_clean"); assert r["status"] == "approved" and r["reader"].startswith("gemini")
+def test_ai_invented_value(c, monkeypatch): fake(monkeypatch, lambda t: ai(t) | ({"account_holder": "Someone Else Ltd"} if "cheque" in t else {})); assert "traceable" in problems(go(c, "01_clean"))
+@pytest.mark.parametrize("body,code", [(None, 429), (lambda t: "text", 200)])
+def test_ai_failure_falls_back(c, monkeypatch, body, code): fake(monkeypatch, body, code); r = go(c, "01_clean"); assert r["status"] == "approved" and r["reader"] == "Pattern reader"

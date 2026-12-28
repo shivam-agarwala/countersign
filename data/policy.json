@@ -1,0 +1,7 @@
+{
+  "buyer_name": "Merrow Home Appliances Ltd",
+  "max_rounds": 3,
+  "remind_after_days": 3,
+  "close_after_days": 14,
+  "max_pages": 5
+}
