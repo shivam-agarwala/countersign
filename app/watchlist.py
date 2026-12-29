@@ -3,7 +3,7 @@ Treasury, Commerce and State lists. Downloaded once a day.
 
 A name match is never proof. Thousands of honest people share a name with someone on a list, so a match always goes
 to a person and is never an automatic rejection."""
-import csv, io, json, os, threading, time
+import csv, json, os, threading, time
 from collections import defaultdict
 from . import identity as I
 from .store import DATA, VAR
@@ -34,7 +34,7 @@ DEMO = _index([(r["name"], r["source"], r["about"]) for r in json.loads((DATA / 
 
 def _rows(text):
     csv.field_size_limit(10_000_000)
-    for r in csv.DictReader(io.StringIO(text)):
+    for r in csv.DictReader(text):
         if r["type"] in ("Vessel", "Aircraft"): continue
         facts = [f"born {r['dates_of_birth']}" if r["dates_of_birth"] else "", f"nationality {r['nationalities']}" if r["nationalities"] else "", f"address {r['addresses'][:70]}" if r["addresses"] else ""]
         for i, n in enumerate([r["name"], *r["alt_names"].split(";")]):
@@ -52,7 +52,7 @@ def load():
                 r = httpx.get(URL, timeout=60, follow_redirects=True); r.raise_for_status()
                 if len(r.content) < 1_000_000: raise ValueError("short file")
                 f.write_bytes(r.content)
-            names, index = _index(_rows(f.read_text("utf-8-sig")))
+            with open(f, encoding="utf-8-sig", newline="") as text: names, index = _index(_rows(text))  # row by row, to stay small
             _state.update(names=names, index=index, count=len(names), at=time.time(), why="")
         except Exception as e:
             _state["why"] = f"the screening list could not be downloaded ({type(e).__name__})"

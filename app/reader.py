@@ -3,8 +3,8 @@ recognition. Both give the same output, so nothing after this needs to know whic
 import threading
 from dataclasses import dataclass, field
 
-_PDFIUM = threading.Lock()  # pdfium is not thread safe
-DPI = 170
+_ONE = threading.Lock()  # one document at a time: pdfium is not thread safe, and a small server cannot hold several pages in memory
+DPI, SCAN_DPI, LONGEST = 120, 170, 2200  # sharper only when text recognition needs it. LONGEST caps poster-sized pages, in pixels
 
 
 class UnreadableDocument(Exception):
@@ -70,17 +70,19 @@ def _jpeg(img):
 
 
 def read_document(content: bytes, max_pages=5) -> Document:
+    with _ONE: return _read(content, max_pages)
+
+
+def _read(content, max_pages):
     import io, pdfplumber, pypdfium2 as pdfium
     try:
-        with _PDFIUM:
-            pdf = pdfium.PdfDocument(content); n = len(pdf)
-            if n > max_pages: raise UnreadableDocument(f"This file has {n} pages. The limit is {max_pages}.")
-            meta = pdf.get_metadata_dict(); made = " ".join(filter(None, [meta.get("Creator"), meta.get("Producer")]))[:120]
-            images = [pdf[i].render(scale=DPI / 72).to_pil().convert("RGB") for i in range(n)]
-            pdf.close()
+        pdf = pdfium.PdfDocument(content); n = len(pdf)
+        if n > max_pages: raise UnreadableDocument(f"This file has {n} pages. The limit is {max_pages}.")
+        meta = pdf.get_metadata_dict(); made = " ".join(filter(None, [meta.get("Creator"), meta.get("Producer")]))[:120]
     except UnreadableDocument: raise
     except Exception as e: raise UnreadableDocument("This PDF could not be opened. It may be damaged or password protected.") from e
     if not n: raise UnreadableDocument("This PDF has no pages.")
+    def page(i, dpi): pg = pdf[i]; return pg.render(scale=min(dpi / 72, LONGEST / max(pg.get_size()))).to_pil().convert("RGB")
     words = []
     try:
         with pdfplumber.open(io.BytesIO(content)) as p:
@@ -88,12 +90,13 @@ def read_document(content: bytes, max_pages=5) -> Document:
                 W, H = float(pg.width), float(pg.height)
                 words += [Word(w["text"], i, w["x0"] / W, w["top"] / H, w["x1"] / W, w["bottom"] / H) for w in pg.extract_words(x_tolerance=1.5)]
     except Exception: words = []  # a broken text layer is treated as a scan
-    if len(words) >= 12: return Document(n, "text", group_lines(words), [_jpeg(i) for i in images], made)
     try:
-        images = [_straighten(i) for i in images]
-        lines = [l for i, im in enumerate(images) for l in _ocr(im.convert("L"), i)]
+        if len(words) >= 12: return Document(n, "text", group_lines(words), [_jpeg(page(i, DPI)) for i in range(n)], made)
+        lines, jpegs = [], []
+        for i in range(n): im = _straighten(page(i, SCAN_DPI)); lines += _ocr(im.convert("L"), i); jpegs.append(_jpeg(im))
     except Exception as e:
         if type(e).__name__ == "TesseractNotFoundError": raise RuntimeError("Tesseract is not installed, so scans and photos cannot be read. See the README.") from e
-        raise UnreadableDocument("Text recognition failed on this scan. A clearer copy is needed.") from e
+        raise UnreadableDocument("This document could not be read. A clearer copy is needed.") from e
+    finally: pdf.close()
     if sum(map(len, lines)) < 8: raise UnreadableDocument("No readable text was found on this document. A clearer copy is needed.")
-    return Document(n, "ocr", lines, [_jpeg(i) for i in images], made)
+    return Document(n, "ocr", lines, jpegs, made)

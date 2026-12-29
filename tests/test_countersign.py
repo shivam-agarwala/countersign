@@ -181,7 +181,7 @@ def test_live_lookups_are_off_in_production(c, monkeypatch): cash(monkeypatch, {
 
 def test_screening(monkeypatch):
     csv_text = "source,type,name,addresses,alt_names,dates_of_birth,nationalities\nSDN - X,Individual,\"DOE, Jonathan Q\",,\"SMYTHE, Alan\",1970-01-01,XX\nSDN - X,Entity,Blackfen Shipping LLC,,,,\nSDN - X,Vessel,Brindle Packaging,,,,\n"
-    n, i = watchlist._index(watchlist._rows(csv_text)); monkeypatch.setitem(watchlist._state, "names", n); monkeypatch.setitem(watchlist._state, "index", i); monkeypatch.setitem(watchlist._state, "count", len(n))
+    n, i = watchlist._index(watchlist._rows(io.StringIO(csv_text))); monkeypatch.setitem(watchlist._state, "names", n); monkeypatch.setitem(watchlist._state, "index", i); monkeypatch.setitem(watchlist._state, "count", len(n))
     s = lambda *a: watchlist.screen(list(a), False)["state"]; assert s("Alan Smythe") == "hit" and s("Blackfen Shiping Ltd") == "hit" and s("Brindle Packaging Pvt Ltd", "Alan Jones") == "clear"
     assert "another name for DOE, Jonathan Q, born 1970-01-01" in watchlist.screen(["Alan Smythe"], False)["hits"][0]["about"]
 
