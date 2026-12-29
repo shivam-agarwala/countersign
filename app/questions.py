@@ -10,74 +10,96 @@ from .names import owns_account
 
 SUPPLY = {"goods": "Goods or raw materials", "food": "Food or drink", "medical": "Medicines or medical devices", "resale": "Another company's branded goods", "services": "Professional services",
           "software": "Software or IT", "labour": "Workers at our site", "transport": "Transport or logistics"}
-PAYEE = {"finance": "A finance company we sold our invoices to", "group": "Our parent or sister company", "other": "Someone else"}
-SECURITY = {"certified": "ISO 27001 or SOC 2 certificate", "policy": "Our own written security policy", "none": "Nothing formal yet"}
-YESNO = {"no": "No", "yes": "Yes"}
+PAYEE = {"finance": "A finance company that has purchased our invoices", "group": "A parent or group company", "other": "Another person or company"}
+SECURITY = {"certified": "ISO 27001 or SOC 2 certified", "policy": "Written security policy", "none": "No formal policy"}
+YESNO = {"yes": "Yes", "no": "No"}
 
-# key: (step, label, help, choices). Choices None means free text, "tick" means a tick box.
+# key: (step, label, help, choices). Choices None means free text, "tick" means a tick box. Order here is order on screen.
 FIELDS = {
-    "country": ("business", "Country of registration", "Decides which numbers and papers we ask for.", {k: v[0] for k, v in I.COUNTRIES.items()}),
-    "legal_name": ("business", "Legal name", "Exactly as on your tax registration. For a sole proprietor, this is your own name.", None),
-    "trade_name": ("business", "Trade name, if different", "The name customers know you by.", None),
+    "country": ("business", "Country of registration", "", {k: v[0] for k, v in I.COUNTRIES.items()}),
     "entity_type": ("business", "Type of business", "", I.ENTITY),
-    "supply": ("business", "What will you supply?", "Some goods need a licence, so this decides which papers we ask for.", SUPPLY),
-    "reg_number": ("business", "Company number", "From your company register.", None),
-    "address": ("business", "Registered address", "Building, street and area.", None),
+    "legal_name": ("business", "Legal name", "As shown on your tax registration. Sole proprietors: enter your own full name.", None),
+    "trade_name": ("business", "Trade name", "", None),
+    "reg_number": ("business", "Company number", "", None),
+    "started": ("business", "Year established", "", None),
+    "website": ("business", "Website", "", None),
+    "address": ("business", "Address", "Building, street and area", None),
     "city": ("business", "City", "", None),
     "postcode": ("business", "PIN or postcode", "", None),
-    "contact_name": ("contact", "Your name", "The person we should ask if something is missing.", None),
-    "email": ("contact", "Work email", "", None),
-    "phone": ("contact", "Phone", "We call this number before we ever pay a changed bank account.", None),
-    "website": ("contact", "Website", "", None),
-    "started": ("contact", "Year the business started", "", None),
-    "sponsor": ("contact", "Who at our company asked you to register?", "", None),
-    "no_tax_id": ("tax", "Are you registered for GST?", "Small suppliers may not need to be. Tell us and we will handle it.", {"no": "Yes, registered", "yes": "No, not registered"}),
+    "supply": ("business", "What will you supply?", "", SUPPLY),
+    "handles_data": ("business", "Will you handle personal data of our customers or staff?", "", YESNO),
+    "security": ("business", "Data protection in place", "", SECURITY),
+    "contact_name": ("contact", "Full name", "", None),
+    "email": ("contact", "Work email", "Application updates are sent here.", None),
+    "phone": ("contact", "Phone number", "Include the area or country code. We use this number to confirm any change of bank account.", None),
+    "sponsor": ("contact", "Name of your contact at our company", "The person who invited you to register.", None),
+    "no_tax_id": ("tax", "Are you registered for GST?", "", {"no": "Yes", "yes": "No"}),
     "tax_id": ("tax", "Tax registration number", "", None),
-    "pan": ("tax", "PAN", "10 characters. It is also our fallback if the GSTIN has a mistake in it.", None),
-    "treaty": ("tax", "Do you claim a lower tax rate under a treaty with India?", "If yes, we need three tax papers before we can apply it.", YESNO),
-    "msme": ("tax", "Are you registered as a micro or small enterprise?", "If yes, the law sets how quickly we must pay you.", YESNO),
-    "udyam": ("tax", "Udyam number", "Starts with UDYAM.", None),
-    "account_holder": ("bank", "Account holder name", "Exactly as your bank has it.", None),
-    "payee": ("bank", "This name is not your business name. Whose account is it?", "Some reasons are perfectly normal. We only need to know which.", PAYEE),
-    "payee_reason": ("bank", "Why should we pay them?", "One sentence is enough.", None),
+    "pan": ("tax", "PAN", "", None),
+    "msme": ("tax", "Are you registered as a micro, small or medium enterprise (Udyam)?", "", YESNO),
+    "udyam": ("tax", "Udyam registration number", "", None),
+    "treaty": ("tax", "Do you claim a reduced rate under a tax treaty with India?", "Three supporting documents are required.", YESNO),
+    "account_holder": ("bank", "Account holder name", "As registered with your bank.", None),
+    "payee": ("bank", "Who does this account belong to?", "The account name is different from your legal name.", PAYEE),
+    "payee_reason": ("bank", "Reason for paying this account", "", None),
     "bank_country": ("bank", "Country of the bank", "", I.BANK_COUNTRIES),
-    "bank_country_reason": ("bank", "Why is the account in a different country?", "One sentence is enough.", None),
+    "bank_country_reason": ("bank", "Reason for using an account in another country", "", None),
     "account_number": ("bank", "Account number or IBAN", "", None),
     "bank_code": ("bank", "Bank code", "", None),
-    "remit_email": ("bank", "Email for payment advice", "Left empty, we use your work email.", None),
-    "change_reason": ("bank", "Why is the account changing?", "", None),
-    "owners": ("confirm", "Who owns the business?", "Everyone with a quarter or more, separated by commas.", None),
-    "staff_link": ("confirm", "Does an owner or close relative work for us?", "Yes is fine. It does not count against you. It only keeps that person out of buying decisions.", YESNO),
-    "staff_name": ("confirm", "Who works for us?", "", None),
-    "staff_relation": ("confirm", "How are they related to you?", "", None),
-    "handles_data": ("confirm", "Will you handle our customers' or staff's personal data?", "", YESNO),
-    "security": ("confirm", "How do you protect data?", "", SECURITY),
-    "sign_name": ("confirm", "Name of the person signing", "", None),
-    "sign_role": ("confirm", "Their role", "", None),
-    "d_true": ("confirm", "Everything here is true, and I may sign for this business.", "", "tick"),
-    "d_ban": ("confirm", "Neither the business nor its owners are banned, blacklisted or under sanctions.", "", "tick"),
-    "d_code": ("confirm", "We accept the supplier code of conduct, and you may check these details with outside services.", "", "tick"),
+    "remit_email": ("bank", "Email for payment advice", "If left blank, we use your work email.", None),
+    "change_reason": ("bank", "Reason for the change", "", None),
+    "owners": ("confirm", "Owners holding 25% or more", "Full names, separated by commas.", None),
+    "staff_link": ("confirm", "Does any owner or close relative work for our company?", "A declared relationship does not affect your application.", YESNO),
+    "staff_name": ("confirm", "Employee's name", "", None),
+    "staff_relation": ("confirm", "Relationship to the owner", "", None),
+    "d_true": ("confirm", "The information provided is true and complete, and I am authorised to sign for this business.", "", "tick"),
+    "d_ban": ("confirm", "Neither the business nor its owners are debarred, blacklisted or subject to sanctions.", "", "tick"),
+    "d_code": ("confirm", "We accept the Vendor Onboarding Policy and agree that these details may be verified with third parties.", "", "tick"),
+    "sign_name": ("confirm", "Name of signatory", "", None),
+    "sign_role": ("confirm", "Designation", "", None),
 }
-STEPS = {"business": "Your business", "contact": "Contact", "tax": "Tax", "bank": "Getting paid", "papers": "Documents", "confirm": "Confirm"}
+STEPS = {"business": "Business", "contact": "Contact", "tax": "Tax", "bank": "Bank account", "papers": "Documents", "confirm": "Review and submit"}
+SECTIONS = [  # (heading, the questions under it). Every question belongs to exactly one.
+    ("Business identity", "country entity_type legal_name trade_name reg_number started website"), ("Registered address", "address city postcode"), ("Goods and services", "supply handles_data security"),
+    ("Primary contact", "contact_name email phone"), ("Referral", "sponsor"), ("Tax identification", "no_tax_id tax_id pan"), ("Enterprise status", "msme udyam"), ("Tax treaty", "treaty"),
+    ("Account holder", "account_holder payee payee_reason"), ("Account details", "bank_country bank_country_reason account_number bank_code"), ("Payment advice", "remit_email"), ("Reason for change", "change_reason"),
+    ("Ownership and interests", "owners staff_link staff_name staff_relation"), ("Declarations", "d_true d_ban d_code"), ("Authorised signatory", "sign_name sign_role")]
+SECTION = {k: h for h, ks in SECTIONS for k in ks.split()}
+
+
+def example(k, f):
+    """A sample value, shown greyed out in an empty box."""
+    if k == "tax_id": return {"IN": "27ABCDE1234F1Z5", "GB": "GB123456789", "US": "12-3456789", "DE": "DE123456789", "SG": "201912345K"}.get(f["country"], "")
+    if k == "bank_code": return "HDFC0001234" if f["bank_country"] == "IN" else "ABCDGB2L"
+    if k == "postcode": return "411001" if home(f) else ""
+    if k == "phone": return "+91 20 5550 0100" if home(f) else ""
+    return {"pan": "ABCDE1234F", "udyam": "UDYAM-MH-26-0012345", "email": "name@company.com", "website": "www.company.com", "started": "2015", "staff_relation": "Spouse, parent, sibling", "trade_name": "If different from legal name"}.get(k, "")
+
 
 DOCS = {  # slot: (name, what counts)
     "tax": ("tax registration", "GST certificate, or VAT or tax registration in your country"),
-    "pan": ("PAN document", "PAN card copy"),
-    "bank": ("proof of bank account", "Cancelled cheque, bank letter or the top of a statement"),
-    "msme": ("Udyam certificate", "Shows whether you are micro, small or medium"),
-    "declaration": ("declaration of no GST registration", "Signed, on your letterhead"),
-    "incorporation": ("incorporation certificate", "Or a trade licence, where that is what your country issues"),
-    "payee_letter": ("letter about who we pay", "Names your business and the company that should receive the money"),
-    "licence": ("trade licence", "For food: FSSAI. For medicines: the drug licence"),
-    "dealer": ("dealer authorisation", "From the brand you resell"),
-    "labour": ("provident fund and state insurance registration", "Covers the workers you send"),
-    "insurance": ("insurance certificate", "Covers work done at our site"),
-    "trc": ("tax residency certificate", "From your own tax office"),
-    "form41": ("Form 41", "Earlier called Form 10F"),
-    "nope": ("declaration of no permanent office in India", "Signed, on your letterhead"),
-    "quality": ("quality or security certificate", "ISO or similar"),
-    "extra": ("supporting document", "Whatever we asked for"),
+    "pan": ("PAN document", "Copy of the PAN card"),
+    "bank": ("proof of bank account", "Cancelled cheque, bank letter or bank statement header"),
+    "msme": ("Udyam certificate", "Udyam registration certificate"),
+    "declaration": ("declaration of no GST registration", "Signed, on company letterhead"),
+    "incorporation": ("incorporation certificate", "Certificate of incorporation, or trade licence where applicable"),
+    "payee_letter": ("payment authorisation letter", "Signed letter naming your business and the company to be paid"),
+    "licence": ("trade licence", "FSSAI licence for food. Drug licence for medicines"),
+    "dealer": ("dealer authorisation", "Letter or certificate from the brand owner"),
+    "labour": ("provident fund and state insurance registration", "PF and ESI registration"),
+    "insurance": ("insurance certificate", "Current liability or workmen compensation policy"),
+    "trc": ("tax residency certificate", "Issued by your national tax authority"),
+    "form41": ("Form 41", "Formerly Form 10F"),
+    "nope": ("declaration of no permanent office in India", "Signed, on company letterhead"),
+    "quality": ("quality or security certificate", "ISO, SOC 2 or similar"),
+    "extra": ("supporting document", "The document requested above"),
 }
+
+
+WHO = {  # who has to provide each document. Shown in the vendor policy, beside the rule in documents() that enforces it.
+    "tax": "All registered businesses", "pan": "All businesses in India", "bank": "All vendors", "msme": "Micro, small and medium enterprises", "declaration": "Indian businesses not registered for GST", "incorporation": "Companies and partnerships outside India",
+    "payee_letter": "Vendors paid through a finance or group company", "licence": "Suppliers of food, drink, medicines or medical devices", "dealer": "Resellers of another company's brand", "labour": "Vendors placing workers at our sites", "insurance": "Vendors placing workers at our sites",
+    "trc": "Foreign vendors claiming a treaty rate", "form41": "Foreign vendors claiming a treaty rate", "nope": "Foreign vendors claiming a treaty rate", "quality": "Optional"}
 
 
 def home(f): return f["country"] == "IN"
@@ -119,19 +141,19 @@ def documents(f, kind="new"):
     """{slot: (need, why we ask this vendor)}"""
     out = {}
     if kind != "bank_change":
-        if f["no_tax_id"] != "yes": out["tax"] = ("must", "Shows your legal name and that the registration is active.")
-        if home(f): out["pan"] = ("must", "Compared with the PAN inside your GSTIN.")
-    out["bank"] = ("must", "Shows the account belongs to you.")
-    if third_party(f) and f["payee"] in ("finance", "group"): out["payee_letter"] = ("must", "You asked us to pay another company.")
+        if f["no_tax_id"] != "yes": out["tax"] = ("must", "Confirms your legal name and active registration.")
+        if home(f): out["pan"] = ("must", "Confirms your tax identity.")
+    out["bank"] = ("must", "Confirms the account belongs to your business.")
+    if third_party(f) and f["payee"] in ("finance", "group"): out["payee_letter"] = ("must", "Required because payment goes to another company.")
     if kind == "bank_change": return out
-    if f["msme"] == "yes": out["msme"] = ("must", "You are registered as a micro or small enterprise.")
-    if f["no_tax_id"] == "yes": out["declaration"] = ("must", "You are not registered for GST.")
-    if not home(f) and f["entity_type"] in ("company", "firm"): out["incorporation"] = ("must", "Your business is registered outside India.")
-    if f["supply"] in ("food", "medical"): out["licence"] = ("must", f"You supply {SUPPLY[f['supply']].lower()}.")
-    if f["supply"] == "resale": out["dealer"] = ("must", "You resell another company's brand.")
-    if f["supply"] == "labour": out |= {"labour": ("must", "Your workers will be at our site."), "insurance": ("must", "Your workers will be at our site.")}
-    if f["treaty"] == "yes": out |= {k: ("must", "You claim a lower tax rate under a treaty.") for k in ("trc", "form41", "nope")}
-    out["quality"] = ("good", "Adds confidence. Never required.")
+    if f["msme"] == "yes": out["msme"] = ("must", "Required for registered enterprises.")
+    if f["no_tax_id"] == "yes": out["declaration"] = ("must", "Required because you are not registered for GST.")
+    if not home(f) and f["entity_type"] in ("company", "firm"): out["incorporation"] = ("must", "Required for companies registered outside India.")
+    if f["supply"] in ("food", "medical"): out["licence"] = ("must", f"Required for suppliers of {SUPPLY[f['supply']].lower()}.")
+    if f["supply"] == "resale": out["dealer"] = ("must", "Required for resellers.")
+    if f["supply"] == "labour": out |= {"labour": ("must", "Required for work at our sites."), "insurance": ("must", "Required for work at our sites.")}
+    if f["treaty"] == "yes": out |= {k: ("must", "Required to apply a treaty rate.") for k in ("trc", "form41", "nope")}
+    out["quality"] = ("good", "")
     return out
 
 

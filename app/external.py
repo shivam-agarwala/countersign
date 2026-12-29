@@ -4,9 +4,9 @@ Sources, each named on screen beside its answer:
   * Cashfree Secure ID     Indian GSTINs and bank accounts. Needs an API key.
   * VIES                   the EU's own VAT register. Free, no key.
   * Consolidated Screening List   US sanctions lists. Free, no key.
-  * Demo registry          only for our made-up vendors, because no real register can know them.
+  * Test registry          answers for the test vendors only.
 
-The rule for failure is simple: no answer is not a yes. An outage or a missing key never approves anyone."""
+If a source does not answer, the application goes to a reviewer. It is never approved unverified."""
 import base64, json, os, re, time
 from . import identity as I, watchlist
 from .store import DATA
@@ -91,17 +91,18 @@ NA = {"state": "n/a", "source": ""}
 
 
 def look_up(f, tries, kind="new"):
-    """tries counts earlier attempts for this submission, so the demo registry can recover from its planned outage."""
+    """tries counts earlier attempts for this submission, so the test registry can recover from its planned outage."""
     demo = is_demo_vendor(f)
     watch = watchlist.screen([f["legal_name"], f["trade_name"], f["account_holder"], *re.split(r"[,;\n]+", f["owners"])], demo)
     if demo:
-        src, d = {"source": "Demo registry"}, DEMO.get(squash(f["tax_id"]) or squash(f["pan"]), {})
-        if d.get("down_first") and tries == 0: tax = bank = src | {"state": "down", "why": "the demo registry is set to time out the first time"}
+        src, d = {"source": "Test registry"}, DEMO.get(squash(f["tax_id"]) or squash(f["pan"]), {})
+        if d.get("down_first") and tries == 0: tax = bank = src | {"state": "down", "why": "the service timed out"}
         else:
             tax = src | (d.get("tax") or {"state": "missing", "why": ""})
             hit = next((b for b in d.get("banks", []) if b["account"] == squash(f["account_number"])), None)
-            bank = src | ({"state": "valid", "name": hit["name"]} if hit else {"state": "invalid", "why": "not in the demo registry"})
+            bank = src | ({"state": "invalid", "why": "account not found"} if not hit else {"state": "blocked", "why": hit["blocked"]} if hit.get("blocked") else {"state": "valid", "name": hit["name"]})
         if f["bank_country"] != "IN": bank = NA
+        if not f["tax_id"]: tax = NA
     else:
         off = {"state": "off", "why": "no provider is connected", "source": "Not connected"}
         tax = NA if not f["tax_id"] else lookup_vies(f["tax_id"]) if f["country"] in I.EU else NA if f["country"] != "IN" else lookup_gst(f["tax_id"]) if configured() else off

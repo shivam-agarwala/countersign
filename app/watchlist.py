@@ -1,8 +1,7 @@
 """Sanctions screening against the US government's Consolidated Screening List, a free public file that combines the
 Treasury, Commerce and State lists. Downloaded once a day.
 
-A name match is never proof. Thousands of honest people share a name with someone on a list, so a match always goes
-to a person and is never an automatic rejection."""
+A name match alone is not proof of identity, so a match goes to a reviewer and is never an automatic rejection."""
 import csv, json, os, threading, time
 from collections import defaultdict
 from . import identity as I
@@ -80,5 +79,5 @@ def screen(names, demo_vendor):
     hits = [h for n in names for h in _search(n, *DEMO)]
     if ready(): hits += [h for n in names for h in _search(n, _state["names"], _state["index"])]
     elif not demo_vendor and not hits: return {"state": "down", "why": _state["why"], "source": "US Consolidated Screening List", "names": names}
-    src = f"US Consolidated Screening List, {_state['count']:,} names" if ready() else "Demo list"
-    return {"state": "hit" if hits else "clear", "hits": hits, "names": names, "source": "Demo list" if hits and hits[0]["source"].startswith("Demo") else src}
+    src = f"US Consolidated Screening List, {_state['count']:,} names" if ready() else "Test list"
+    return {"state": "hit" if hits else "clear", "hits": hits, "names": names, "source": "Test list" if hits and hits[0]["source"].startswith("Test") else src}

@@ -1,21 +1,107 @@
-"""The test vendors. group: which check they exercise. star: one of the four headline edge cases for a short demo."""
-PACKS = [
-    ("01_clean", "Everything agrees", "A packaging company with matching papers.", "straight", "Approved", False),
-    ("03_owner_named_account", "Account in the owner's name", "Looks like a mismatch. For a sole proprietor it is correct. The cheque is a scan.", "straight", "Approved", False),
-    ("12_declared_family", "Owner is married to our employee", "They said so. The papers are fine, so the vendor is fine.", "straight", "Approved, with a condition", False),
-    ("05_wrong_document", "Wrong document, then fixed", "The tax paper was uploaded twice. The vendor is asked for one thing.", "completeness", "Pending, vendor", True),
-    ("16_gstin_typo", "GSTIN wrong, PAN right", "The PAN keeps it alive while they correct one character.", "completeness", "Pending, vendor", False),
-    ("17_no_identity", "GSTIN and PAN both wrong", "Nothing valid anywhere, typed or on paper.", "completeness", "Rejected, may reapply", False),
-    ("10_expired_licence", "Expired food licence", "A snack supplier with last year's licence.", "completeness", "Pending, vendor", False),
-    ("07_wrong_country_format", "Wrong country format", "Says United Kingdom, gives an Indian tax number.", "completeness", "Pending, vendor", False),
-    ("02_two_businesses", "Two businesses in one form", "GSTIN and PAN are both valid. They belong to different businesses.", "consistency", "Pending, vendor", True),
-    ("06_company_personal_account", "Company paid personally", "A private company gives a director's own account.", "consistency", "Pending, us", False),
-    ("11_finance_company", "Paid through a finance company", "They sold their invoices. An honest reason for a different name.", "consistency", "Pending, us", False),
-    ("15_offshore_account", "Account in another country", "A German company with an account in Mauritius.", "consistency", "Pending, us", False),
-    ("04_linked_to_blocked", "Clean papers, known account", "Every document agrees. The bank account belongs to a blocked vendor.", "credibility", "Rejected", True),
-    ("08_stolen_identity", "Stolen identity", "A real company's papers, sent by someone else. Only the bank knows.", "credibility", "Pending, us", True),
-    ("13_hidden_family", "Hidden link to our employee", "They said no. Our payroll has the same account.", "credibility", "Pending, us", False),
-    ("14_sanctioned_owner", "Owner on a sanctions list", "The company is clean. One of its owners is not.", "credibility", "Pending, us", False),
-    ("09_register_down", "Tax register is down", "A perfect vendor, and no answer from outside. Must not be approved yet.", "credibility", "Pending, us", False),
-]
-KEYS = {p[0] for p in PACKS}
+"""The test suite: one case for every outcome the checks can reach. Each case carries the result it must produce, so
+the screen and the automated tests can both say whether the system behaved."""
+GROUPS = {"approve": ("A", "Straight-through approval"), "complete": ("C", "Completeness"), "consistent": ("D", "Consistency"), "credible": ("V", "Verification"), "bank": ("B", "Bank account changes")}
+_OUT = {"approved": ("approved", None), "vendor": ("pending", "vendor"), "us": ("pending", "us"), "rejected": ("rejected", None)}
+
+# key, title, what the case contains, result, the check that decides it, then options
+_CASES = {
+    "approve": [
+        ("01_clean", "Private company, all details match", "Company, three documents", "approved", None, {}),
+        ("a_llp", "Partnership (LLP)", "Firm PAN, account in the firm's name", "approved", None, {}),
+        ("03_owner_named_account", "Sole proprietor paid in own name", "Trade name differs from account name, scanned cheque, micro enterprise", "approved", None, {}),
+        ("a_angle", "Photographed cheque, taken at an angle", "Image only, no text layer", "approved", None, {}),
+        ("a_swapped", "Documents attached under the wrong headings", "PAN and tax documents exchanged", "approved", None, {}),
+        ("a_spelling", "Minor spelling variation in the name", "One letter different on the tax document", "approved", None, {}),
+        ("a_second_state", "Existing vendor registering in another state", "Same PAN as V-101, new GSTIN", "approved", None, {}),
+        ("12_declared_family", "Declared relationship with an employee", "Owner is the spouse of a buyer", "approved", None, {}),
+        ("a_reseller", "Authorised reseller", "Dealer authorisation attached", "approved", None, {}),
+        ("a_labour", "Contractor placing workers at site", "PF and ESI, insurance, data protection policy", "approved", None, {}),
+        ("a_medium", "Medium enterprise", "Udyam certificate, statutory terms not applicable", "approved", None, {}),
+        ("a_iso_lapsed", "Optional certificate expired", "ISO certificate out of date", "approved", None, {}),
+        ("a_edited", "Document saved with editing software", "All details verified externally", "approved", None, {}),
+    ],
+    "complete": [
+        ("c_blank", "Required information missing", "Phone number and IFSC blank", "vendor", "complete", {}),
+        ("c_unsigned", "Declarations not accepted", "Three declarations unticked", "vendor", "complete", {}),
+        ("c_no_proof", "Required document missing", "No proof of bank account", "vendor", "missing_document", {}),
+        ("c_no_licence", "Licence missing for the goods supplied", "Medical supplier without a drug licence", "vendor", "missing_document", {}),
+        ("05_wrong_document", "Incorrect document attached", "Tax document in place of the cheque", "vendor", "wrong_document", {}),
+        ("c_unreadable", "Illegible scan", "Heavily blurred cheque", "vendor", "unreadable", {}),
+        ("c_locked", "Password-protected file", "PAN document cannot be opened", "vendor", "unreadable", {}),
+        ("10_expired_licence", "Expired licence", "Food licence past its validity date", "vendor", "expired", {}),
+        ("16_gstin_typo", "GSTIN mistyped, PAN valid", "Last character incorrect", "vendor", "format", {}),
+        ("c_pan_typo", "PAN mistyped, GSTIN valid", "PAN has nine characters", "vendor", "format", {}),
+        ("17_no_identity", "GSTIN and PAN both invalid", "No valid number on the form or documents", "rejected", "no_identity", {}),
+        ("c_ifsc", "Invalid IFSC", "Letter O in place of zero", "vendor", "format", {}),
+        ("c_contact", "Invalid contact details", "Email and phone incomplete", "vendor", "format", {}),
+        ("c_udyam", "Udyam number invalid, certificate missing", "Enterprise status claimed without evidence", "vendor", "missing_document", {}),
+        ("c_no_gst_form", "Not registered for GST, no declaration", "Declaration not attached", "vendor", "missing_document", {}),
+        ("07_wrong_country_format", "Tax number from another country", "UK company with an Indian GSTIN", "vendor", "format", {}),
+        ("c_iban", "IBAN with incorrect check digits", "German company, one digit changed", "vendor", "format", {}),
+        ("c_treaty", "Treaty rate claimed without documents", "US company, three certificates missing", "vendor", "missing_document", {}),
+        ("c_three", "Three unsuccessful submissions", "Incorrect document sent each time", "us", "rounds", {"replies": ["reply1", "reply2"]}),
+    ],
+    "consistent": [
+        ("02_two_businesses", "GSTIN and PAN of two businesses", "Old partnership GSTIN, new company PAN", "vendor", "identity", {}),
+        ("d_entity", "Business type does not match PAN", "Declared proprietor, company PAN", "vendor", "entity", {}),
+        ("d_state", "GSTIN and address in different states", "Maharashtra GSTIN, Karnataka PIN code", "vendor", "state", {}),
+        ("d_gstin", "GSTIN differs from the certificate", "Certificate is for another state registration", "vendor", "tax_number", {}),
+        ("d_tax_name", "Legal name differs from the certificate", "Certificate issued to another company", "vendor", "tax_name", {}),
+        ("d_pan", "PAN differs from the PAN document", "One digit different", "vendor", "pan_number", {}),
+        ("d_pan_name", "Name differs from the PAN document", "PAN document issued in another name", "vendor", "pan_name", {}),
+        ("d_udyam", "Udyam number differs from the certificate", "Two digits exchanged", "vendor", "msme", {}),
+        ("d_account", "Account number differs from the cheque", "Two digits exchanged", "vendor", "bank_account_number", {}),
+        ("d_ifsc", "IFSC differs from the cheque", "Branch code of another branch", "vendor", "bank_bank_code", {}),
+        ("d_holder", "Account holder differs from the cheque", "Form names the company, cheque names a person", "us", "holder", {}),
+        ("06_company_personal_account", "Company paid to a personal account", "Director's own account", "us", "holder", {}),
+        ("d_similar", "Account of a similarly named entity", "LLP account for a private company", "us", "holder", {}),
+        ("11_finance_company", "Payment to a finance company", "Authorisation letter attached", "us", "third_party", {}),
+        ("d_group", "Payment to a parent company", "Authorisation letter attached", "us", "third_party", {}),
+        ("d_letter", "Authorisation letter names another payee", "Letter and account do not match", "vendor", "payee_letter", {}),
+        ("15_offshore_account", "Bank account in another country", "German company, account in Mauritius", "us", "bank_country", {}),
+        ("d_licence", "Licence issued to another business", "Food licence in a different name", "vendor", "paper_name", {}),
+        ("d_many", "Several discrepancies together", "Expired licence, cheque mismatch, phone missing", "vendor", "expired", {}),
+    ],
+    "credible": [
+        ("04_linked_to_blocked", "Bank account of a blocked vendor", "All documents valid, account used by V-103", "rejected", "blocked", {}),
+        ("v_blocked_pan", "PAN of a blocked vendor", "New registration of V-103 in another state", "rejected", "blocked", {}),
+        ("v_blocked_phone", "Phone number of a blocked vendor", "Different company, same phone as V-103", "us", "blocked_phone", {}),
+        ("v_returning", "Rejected applicant applies again", "New bank account after an earlier rejection", "us", "retry", {"after": "04_linked_to_blocked"}),
+        ("v_existing", "Existing vendor applies again", "Same details as V-101", "us", "existing", {}),
+        ("v_existing_new_account", "Existing vendor with a different account", "Details of V-101, new bank account", "us", "existing", {}),
+        ("v_shared", "Bank account of another vendor", "Account already used by V-101", "us", "shared_account", {}),
+        ("13_hidden_family", "Undeclared employee, same bank account", "Account matches staff records", "us", "staff", {}),
+        ("v_staff_phone", "Undeclared employee, same phone number", "Phone matches staff records", "us", "staff", {}),
+        ("v_staff_other", "Declared one employee, linked to another", "Account belongs to a different employee", "us", "staff", {}),
+        ("v_cancelled_paper", "Tax registration cancelled", "Status shown on the certificate", "rejected", "tax_status", {}),
+        ("v_cancelled_register", "Certificate active, register cancelled", "Out-of-date certificate", "rejected", "register_status", {}),
+        ("v_not_registered", "GSTIN not on the tax register", "Certificate cannot be confirmed", "us", "register_missing", {}),
+        ("v_register_name", "Tax register shows another name", "GSTIN belongs to a different company", "us", "register_name", {}),
+        ("08_stolen_identity", "Misused company identity", "Valid company documents, account held by another party", "us", "bank_real_name", {}),
+        ("v_bank_unknown", "Bank does not recognise the account", "Account closed or mistyped", "vendor", "bank_invalid", {}),
+        ("v_bank_blocked", "Account restricted by the bank", "Payments not accepted", "us", "bank_blocked", {}),
+        ("v_bank_no_name", "Bank returns no account name", "Account exists, holder not confirmed", "us", "bank_no_name", {}),
+        ("14_sanctioned_owner", "Owner on a sanctions list", "UAE company, one of two owners listed", "us", "sanctions", {}),
+        ("v_sanctioned_company", "Company on a sanctions list", "Business name listed", "us", "sanctions", {}),
+        ("09_register_down", "External services unavailable", "Tax register and bank do not respond", "us", "outside_down", {}),
+        ("v_no_gst", "Not registered for GST, declaration attached", "Exemption to be confirmed", "us", "no_gstin", {}),
+        ("v_no_security", "Personal data without a security policy", "Software supplier", "us", "security", {}),
+        ("v_foreign", "Overseas vendor, all details match", "UK company", "us", "signoff", {}),
+        ("v_foreign_treaty", "Overseas vendor with treaty documents", "Singapore company, three certificates", "us", "signoff", {}),
+    ],
+    "bank": [
+        ("b_change", "Valid change of account", "New account confirmed by the bank", "us", "bank_change", {"vendor": "V-102"}),
+        ("b_same", "Account already on record", "No change in the details", "vendor", "same_account", {"vendor": "V-102"}),
+        ("b_mismatch", "New account differs from the cheque", "Two digits exchanged", "vendor", "bank_account_number", {"vendor": "V-102"}),
+        ("b_personal", "New account in a personal name", "Partner's own account", "us", "holder", {"vendor": "V-102"}),
+        ("b_shared", "New account belongs to another vendor", "Account already used by V-101", "us", "shared_account", {"vendor": "V-102"}),
+        ("b_other_name", "Bank shows a different account holder", "Cheque names the vendor, bank record does not", "us", "bank_real_name", {"vendor": "V-102"}),
+    ],
+}
+CASES = {k: {"key": k, "id": f"{GROUPS[g][0]}{n:02d}", "group": g, "title": t, "about": a, "status": _OUT[o][0], "waiting": _OUT[o][1], "lead": lead, "after": None, "vendor": None, "replies": []} | opt
+         for g, rows in _CASES.items() for n, (k, t, a, o, lead, opt) in enumerate(rows, 1)}
+
+
+def result(case, first):
+    """Did the first decision match what the case must produce?"""
+    return first and first["status"] == case["status"] and first["waiting"] == case["waiting"] and first["lead"] == case["lead"]

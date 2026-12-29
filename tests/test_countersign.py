@@ -8,9 +8,9 @@ import httpx, pytest
 from fastapi.testclient import TestClient
 from app import api, external, extract, identity as I, names, pipeline, questions as Q, rules, store, watchlist
 from app.main import app
-from app.testpacks import PACKS
+from app.testpacks import CASES
 
-pipeline.submit = lambda r: [None for _ in pipeline.steps(r)]  # run at once, no queue
+pipeline.submit = lambda r: pipeline.process(r)  # run at once, no queue
 P = store.POLICY
 
 
@@ -20,6 +20,7 @@ def c(): return TestClient(app)
 
 def get(c, id): return c.get(f"/api/submissions/{id}").json()
 def go(c, key): return get(c, c.post(f"/api/tests/{key}").json()["id"])
+def resend(c, key): return send(c, *api.pack(key))  # the same papers again, as a new application
 def upload(files): return {k: (n, b, "application/pdf") for k, (n, b) in files.items()}
 def send(c, form, files): return get(c, c.post("/api/submissions", data={"body": json.dumps({"form": form})}, files=upload(files) or {"none": ("x", b"")}).json()["id"])
 def problems(r): return {k["id"] for s in r["stages"] for k in s["checks"] if k["status"] in ("vendor", "person", "reject")}
@@ -29,19 +30,31 @@ def status(checks, id): return next((x["status"] for x in checks if x["id"] == i
 def token(c, r): return store.get_run(c.cookies["ws"], r["id"])["token"]
 
 
-LEAD = {"01": None, "02": "identity", "03": None, "04": "blocked", "05": "wrong_document", "06": "holder", "07": "format", "08": "bank_real_name", "09": "outside_down", "10": "expired", "11": "third_party", "12": None, "13": "staff", "14": "sanctions", "15": "bank_country", "16": "format", "17": "no_identity"}
+@pytest.mark.parametrize("key", CASES)
+def test_every_case(c, key): r = go(c, key); assert r["case"]["ok"], (r["first"], r["decision"]["reason"])
 
 
-@pytest.mark.parametrize("key,expect", [(p[0], p[4]) for p in PACKS])
-def test_every_test_vendor(c, key, expect):
-    r = go(c, key); d = r["decision"]; assert d["lead"] == LEAD[key[:2]] and r["status"] == expect.split(",")[0].lower(), d
-    if "Pending" in expect: assert d["waiting_on"] == expect.split(", ")[1]
+@pytest.mark.parametrize("key,end", [(k, {"07_wrong_country_format": "signoff", "c_iban": "signoff", "c_treaty": "signoff", "c_no_gst_form": "no_gstin", "d_letter": "third_party"}.get(k)) for k in CASES if (store.SAMPLES / k / "fix").exists()])
+def test_prepared_replies(c, key, end):
+    r = go(c, key); assert r["has_reply"] and c.post(f"/api/submissions/{r['id']}/reply").status_code == 200
+    r = get(c, r["id"]); assert r["decision"]["lead"] == end and r["round"] == 2
 
 
-@pytest.mark.parametrize("key,end", [("02_two_businesses", "approved"), ("05_wrong_document", "approved"), ("07_wrong_country_format", "pending"), ("10_expired_licence", "approved"), ("16_gstin_typo", "approved")])
-def test_vendor_fixes_it(c, key, end):
-    r = go(c, key); assert c.post(f"/api/track/{token(c, r)}/test").status_code == 200
-    r = get(c, r["id"]); assert r["status"] == end and r["round"] == 2 and len(r["rounds"]) == 1
+def test_suite_can_be_run_again(c):
+    for _ in range(2):
+        for k in ("01_clean", "v_returning", "b_change"): assert go(c, k)["case"]["ok"]
+    x = {t["key"]: t for t in c.get("/api/tests").json()["cases"]}; assert x["01_clean"]["last"]["ok"] and x["a_llp"]["last"] is None and len(c.get("/api/vendors").json()["vendors"]) == 4
+def test_every_outcome_has_a_case():
+    """If a new reason for stopping an application is added, this fails until the suite covers it. Three need an unreadable value, which only the AI reader produces."""
+    assert set(rules.WORRIES) - {x["lead"] for x in CASES.values()} <= {"traceable", "bank_holder", "entity_unknown"}
+def test_stages_that_did_not_run_are_not_shown_as_passed(c): s = {x["id"]: x["status"] for x in go(c, "05_wrong_document")["stages"]}; assert s["outside"] == s["bank"] == "skipped" and s["identity"] == "pass"
+def test_policy_lists_every_document(c): p = c.get("/api/policy").json(); assert len(p["documents"]) == len(Q.DOCS) - 1 and set(Q.WHO) | {"extra"} == set(Q.DOCS)
+def test_every_question_has_a_section(): assert set(Q.SECTION) == set(Q.FIELDS)
+
+
+def test_documents_are_recognised_when_attached(c):
+    say = lambda key, slot: c.post("/api/identify", files={"extra": ("x.pdf", (store.SAMPLES / key / f"{slot}.pdf").read_bytes(), "application/pdf")}).json()
+    assert say("01_clean", "pan")["slot"] == "pan" and "expired on 31 March 2026" in say("10_expired_licence", "licence")["problem"] and say("c_locked", "pan")["slot"] is None and say("c_locked", "pan")["problem"]
 
 
 # ---- the owner's rules: papers decide, not people
@@ -49,13 +62,14 @@ def test_declared_family_is_approved_with_a_condition(c): r = go(c, "12_declared
 def test_the_same_family_undeclared_is_held(c):
     f, d = api.pack("13_hidden_family"); r = send(c, f | {"staff_link": "yes", "staff_name": "Farhan Mistry", "staff_relation": "Brother"}, d); assert r["status"] == "approved"
     assert go(TestClient(app), "13_hidden_family")["decision"]["lead"] == "staff"
-def test_gstin_wrong_pan_right_asks_again(c): r = go(c, "16_gstin_typo"); assert r["decision"]["waiting_on"] == "vendor" and "PAN is valid" in r["decision"]["asks"][0]["text"]
+def test_gstin_wrong_pan_right_asks_again(c): r = go(c, "16_gstin_typo"); assert r["decision"]["waiting_on"] == "vendor" and r["decision"]["asks"][0]["fields"] == ["tax_id"]
 def test_no_valid_identity_is_rejected_but_may_apply_again(c):
     r = go(c, "17_no_identity"); t = c.get("/api/track/" + token(c, r)).json(); assert t["state"] == "again" and "apply again" in " ".join(t["message"])
-    assert "retry" not in problems(go(c, "17_no_identity"))  # an honest second try is not held against them
+    assert "retry" not in problems(resend(c, "17_no_identity"))  # an honest second try is not held against them
 def test_typed_numbers_wrong_but_paper_right_is_not_a_rejection(c): f, d = api.pack("01_clean"); r = send(c, f | {"tax_id": "XX", "pan": "YY"}, d); assert r["status"] == "pending" and r["decision"]["waiting_on"] == "vendor"
 def test_no_gstin_needs_a_declaration_then_a_person(c):
-    f, d = api.pack("01_clean"); r = send(c, f | {"no_tax_id": "yes"}, {k: d[k] for k in ("pan", "bank")}); assert "missing_document" in problems(r) and "no_gstin" in problems(r)
+    f, d = api.pack("01_clean"); r = send(c, f | {"no_tax_id": "yes"}, {k: d[k] for k in ("pan", "bank")}); assert problems(r) == {"missing_document"}  # asked for the declaration first
+    assert go(c, "v_no_gst")["decision"]["lead"] == "no_gstin"
 
 
 # ---- what the vendor may see and change
@@ -66,10 +80,10 @@ def test_link_changes_only_what_was_asked(c):
     assert r["form"]["account_number"] == "4312007799" and r["status"] == "approved" and c.post(u, json={"form": {}}).status_code == 409
 
 
-@pytest.mark.parametrize("key,secret", [("06_company_personal_account", "someone else"), ("08_stolen_identity", "TRADING"), ("13_hidden_family", "Farhan"), ("14_sanctioned_owner", "sanction"), ("04_linked_to_blocked", "Eastmoor")])
+@pytest.mark.parametrize("key,secret", [("06_company_personal_account", "not in the vendor"), ("08_stolen_identity", "TRADING"), ("13_hidden_family", "Farhan"), ("14_sanctioned_owner", "sanction"), ("04_linked_to_blocked", "Eastmoor")])
 def test_vendor_is_never_told_about_suspicion(c, key, secret):
     r = go(c, key); t = c.get("/api/track/" + token(c, r)).json(); assert t["state"] in ("review", "declined") and not t["asks"] and secret.lower() not in json.dumps(t).lower()
-    n = r["decision"]["vendor_note"]; assert secret.lower() not in json.dumps(n).lower() and "do not forward" in r["decision"]["message"]["to"]
+    n = r["decision"]["vendor_note"]; assert secret.lower() not in json.dumps(n).lower() and "(internal)" in r["decision"]["message"]["to"]
 
 
 def test_person_can_ask_the_vendor(c):
@@ -92,23 +106,22 @@ def test_asked_for_the_right_account_it_can_still_be_approved(c, tmp_path):
 def test_invitation_lands_in_the_right_inbox(c):
     t = c.get("/api/invite").json()["token"]; other = TestClient(app); f, d = api.pack("01_clean")
     x = other.post("/api/submissions", data={"body": json.dumps({"form": f, "invite": t})}, files=upload(d)).json(); assert get(c, x["id"])["status"] == "approved" and not other.get("/api/submissions").json()["runs"]
-    assert other.get("/api/track/" + x["token"]).json()["state"] == "approved" and other.get("/api/track/" + x["token"]).json()["run"] is None
+    assert other.get("/api/track/" + x["token"]).json()["state"] == "approved" and other.get("/api/track/" + x["token"]).json()["apply"] == t
     c.post("/api/reset"); assert c.get("/api/invite").json()["token"] == t and other.post("/api/submissions", json={"form": f, "invite": "nope"}).status_code == 404
 
 
 # ---- changing a bank account
 def test_bank_change_always_needs_a_call(c):
-    go(c, "01_clean"); x = c.get("/api/vendors/V-104/test").json()["form"]; pdf = c.get("/api/vendors/V-104/test/bank.pdf").content
-    r = get(c, c.post("/api/vendors/V-104/bank", data={"body": json.dumps({"form": x | {"phone": "+91 999", "legal_name": "Evil"}})}, files={"bank": ("b.pdf", pdf, "application/pdf")}).json()["id"])
-    assert problems(r) == {"bank_change"} and "0211" in r["decision"]["action"] and r["form"]["legal_name"] == "Brindle Packaging Pvt Ltd"
-    u = f"/api/submissions/{r['id']}/review"; assert c.post(u, json={"action": "approve", "reason": "looks fine"}).status_code == 422 and c.get("/api/vendors/V-104").json()["account_number"].endswith("0042")
+    form, files = api.pack("b_change"); r = get(c, c.post("/api/vendors/V-102/bank", data={"body": json.dumps({"form": form | {"phone": "+91 999", "legal_name": "Evil"}})}, files=upload(files)).json()["id"])
+    assert problems(r) == {"bank_change"} and "5550 0113" in r["decision"]["action"] and r["form"]["legal_name"] == "Ombrel Freight Lines LLP"
+    u = f"/api/submissions/{r['id']}/review"; assert c.post(u, json={"action": "approve", "reason": "looks fine"}).status_code == 422 and c.get("/api/vendors/V-102").json()["account_number"].endswith("2093")
     assert c.post(u, json={"action": "approve", "reason": "they confirmed", "confirmed": True}).status_code == 200
-    v = c.get("/api/vendors/V-104").json(); assert v["account_number"].endswith("8888") and v["history"][0]["account_number"].endswith("0042")
-    assert c.post("/api/vendors/V-103/bank", json={"form": x}).status_code == 409  # blocked vendors cannot
+    v = c.get("/api/vendors/V-102").json(); assert v["account_number"].endswith("0471") and v["history"][0]["account_number"].endswith("2093")
+    assert c.post("/api/vendors/V-103/bank", json={"form": form}).status_code == 409  # blocked vendors cannot
 
 
 # ---- robustness
-def test_second_submission_is_not_a_second_vendor(c): go(c, "01_clean"); r = go(c, "01_clean"); assert r["decision"]["lead"] == "existing" and c.post(f"/api/submissions/{r['id']}/review", json={"action": "approve", "reason": "do it anyway", "confirmed": True}).status_code == 422
+def test_second_submission_is_not_a_second_vendor(c): go(c, "01_clean"); r = resend(c, "01_clean"); assert r["decision"]["lead"] == "existing" and c.post(f"/api/submissions/{r['id']}/review", json={"action": "approve", "reason": "do it anyway", "confirmed": True}).status_code == 422
 def test_rejected_vendor_returning_with_a_new_account(c): go(c, "04_linked_to_blocked"); f, d = api.pack("04_linked_to_blocked"); assert "retry" in problems(send(c, f | {"account_number": "111122223333"}, d))
 def test_swapped_files_are_sorted_out(c): f, d = api.pack("01_clean"); r = send(c, f, {"tax": d["pan"], "pan": d["tax"], "bank": d["bank"]}); assert r["status"] == "approved" and "refiled" in ids(r)
 def test_empty_form(c): r = send(c, {}, {}); assert r["status"] == "rejected" and r["decision"]["lead"] == "no_identity"

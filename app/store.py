@@ -22,6 +22,10 @@ class _Sqlite:
     def all(self, kind, ws=None):
         q = ("select data from records where kind=? and ws=? order by at, rowid", (kind, ws)) if ws else ("select data from records where kind=?", (kind,))
         with _lock: return [json.loads(r[0]) for r in self.db.execute(*q)]
+    def count(self, kind, ws):
+        with _lock: return self.db.execute("select count(*) from records where kind=? and ws=?", (kind, ws)).fetchone()[0]
+    def delete(self, kind, ws, id):
+        with _lock, self.db: self.db.execute("delete from records where kind=? and ws=? and id=?", (kind, ws, id))
     def clear(self, ws):
         with _lock, self.db: self.db.execute("delete from records where ws=?", (ws,))
 
@@ -68,6 +72,17 @@ def add_vendor(ws, form, run_id):
 def change_account(ws, id, form, run_id):
     v = get_vendor(ws, id); v["history"].append({"account_number": v["account_number"], "bank_code": v["bank_code"], "until": time.time(), "run_id": run_id})
     db.put("vendor", ws, id, v | {"account_number": form["account_number"], "bank_code": form["bank_code"]}); return id
+
+
+def clear_case(ws, key):
+    """Running a test case again starts it afresh: its earlier runs go, and so does whatever they changed in the vendor list."""
+    for r in [r for r in list_runs(ws) if r["sample"] == key]:
+        if r["status"] in ("queued", "running"): raise ValueError("This case is still running.")
+        for f in (VAR / "files").glob(r["id"] + "_*"): f.unlink(missing_ok=True)
+        db.delete("run", ws, r["id"]); db.delete("token", "", r["token"])
+        if r["vendor_id"] and (v := get_vendor(ws, r["vendor_id"])):
+            if v.get("run_id") == r["id"]: db.delete("vendor", ws, v["vendor_id"])
+            elif old := next((h for h in v["history"] if h["run_id"] == r["id"]), None): db.put("vendor", ws, v["vendor_id"], v | {"account_number": old["account_number"], "bank_code": old["bank_code"], "history": [h for h in v["history"] if h is not old]})
 
 
 def recover():

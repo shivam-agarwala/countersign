@@ -10,10 +10,6 @@
    {
     "account": "50200099110042",
     "name": "BRINDLE PACKAGING PVT LTD"
-   },
-   {
-    "account": "50200099118888",
-    "name": "BRINDLE PACKAGING PVT LTD"
    }
   ]
  },
@@ -55,6 +51,10 @@
   "banks": [
    {
     "account": "7012339911",
+    "name": "NIMBORA SUPPLIES LLP"
+   },
+   {
+    "account": "7012340055",
     "name": "NIMBORA SUPPLIES LLP"
    }
   ]
@@ -229,6 +229,837 @@
    {
     "account": "4312007816",
     "name": "QUILLMARK LABELS PVT LTD"
+   }
+  ]
+ },
+ "33ZZZFC6401T1ZK": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Corvina Prints LLP",
+   "trade_name": "Corvina",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "6401005514837",
+    "name": "CORVINA PRINTS LLP"
+   }
+  ]
+ },
+ "08ZZZCD6402U1ZF": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Dunmere Fasteners Pvt Ltd",
+   "trade_name": "Dunmere",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "6402005514874",
+    "name": "DUNMERE FASTENERS PVT LTD"
+   }
+  ]
+ },
+ "29ZZZCE6403V1Z7": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Elverton Labels Pvt Ltd",
+   "trade_name": "Elverton",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "6403005514911",
+    "name": "ELVERTON LABELS PVT LTD"
+   }
+  ]
+ },
+ "07ZZZCF6404W1Z9": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Fennimore Office Furniture Pvt Ltd",
+   "trade_name": "Fennimore",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "6404005514948",
+    "name": "FENNIMORE OFFICE FURNITURE PVT LTD"
+   }
+  ]
+ },
+ "29ZZZCT1101K1ZT": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Tarkesh Packworks Private Limited",
+   "trade_name": "Tarkesh Packworks",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "6405005514985",
+    "name": "TARKESH PACKWORKS PRIVATE LIMITED"
+   }
+  ]
+ },
+ "27ZZZCG6406Y1Z0": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Gladwyn Electricals Pvt Ltd",
+   "trade_name": "Gladwyn",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "6406005515022",
+    "name": "GLADWYN ELECTRICALS PVT LTD"
+   }
+  ]
+ },
+ "24ZZZCH6407Z1Z2": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Hartwell Site Services Pvt Ltd",
+   "trade_name": "Hartwell",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "6407005515059",
+    "name": "HARTWELL SITE SERVICES PVT LTD"
+   }
+  ]
+ },
+ "27ZZZCI6408A1Z9": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Ingledew Castings Pvt Ltd",
+   "trade_name": "Ingledew",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "6408005515096",
+    "name": "INGLEDEW CASTINGS PVT LTD"
+   }
+  ]
+ },
+ "33ZZZCJ6409B1ZC": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Jessamy Hardware Pvt Ltd",
+   "trade_name": "Jessamy",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "6409005515133",
+    "name": "JESSAMY HARDWARE PVT LTD"
+   }
+  ]
+ },
+ "36ZZZCK6410C1ZA": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Kestrelle Cartons Pvt Ltd",
+   "trade_name": "Kestrelle",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "6410005515170",
+    "name": "KESTRELLE CARTONS PVT LTD"
+   }
+  ]
+ },
+ "27ZZZCL6411D1Z5": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Lynmouth Adhesives Pvt Ltd",
+   "trade_name": "Lynmouth",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "6411005515207",
+    "name": "LYNMOUTH ADHESIVES PVT LTD"
+   }
+  ]
+ },
+ "24ZZZCM6412E1Z7": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Marlock Tooling Pvt Ltd",
+   "trade_name": "Marlock",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "6412005515244",
+    "name": "MARLOCK TOOLING PVT LTD"
+   }
+  ]
+ },
+ "07ZZZCN6413F1ZZ": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Norcroft Paints Pvt Ltd",
+   "trade_name": "Norcroft",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "6413005515281",
+    "name": "NORCROFT PAINTS PVT LTD"
+   }
+  ]
+ },
+ "36ZZZCO6414G1ZU": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Oakhampton Medical Pvt Ltd",
+   "trade_name": "Oakhampton",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "6414005515318",
+    "name": "OAKHAMPTON MEDICAL PVT LTD"
+   }
+  ]
+ },
+ "29ZZZCP6415H1ZL": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Pemberly Wires Pvt Ltd",
+   "trade_name": "Pemberly",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "6415005515355",
+    "name": "PEMBERLY WIRES PVT LTD"
+   }
+  ]
+ },
+ "08ZZZCQ6416J1ZI": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Quenby Glass Pvt Ltd",
+   "trade_name": "Quenby",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "6416005515392",
+    "name": "QUENBY GLASS PVT LTD"
+   }
+  ]
+ },
+ "19ZZZCR6417K1ZB": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Ravenhill Springs Pvt Ltd",
+   "trade_name": "Ravenhill",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "6417005515429",
+    "name": "RAVENHILL SPRINGS PVT LTD"
+   }
+  ]
+ },
+ "19ZZZCS6418L1Z7": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Selwick Bearings Pvt Ltd",
+   "trade_name": "Selwick",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "6418005515466",
+    "name": "SELWICK BEARINGS PVT LTD"
+   }
+  ]
+ },
+ "24ZZZCT6419M1ZC": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Thornbury Textiles Pvt Ltd",
+   "trade_name": "Thornbury",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "6419005515503",
+    "name": "THORNBURY TEXTILES PVT LTD"
+   }
+  ]
+ },
+ "27ZZZCU6420N1ZA": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Umberleigh Crafts Pvt Ltd",
+   "trade_name": "Umberleigh",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "6420005515540",
+    "name": "UMBERLEIGH CRAFTS PVT LTD"
+   }
+  ]
+ },
+ "ZZZPS6421P": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Bhavna Solanki",
+   "trade_name": "Solanki Stitch Works",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "6421005515577",
+    "name": "BHAVNA SOLANKI"
+   }
+  ]
+ },
+ "DE000000421": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Velbrueck Armaturen GmbH",
+   "trade_name": "Velbrueck",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "DE56000000000055500421",
+    "name": "VELBRUECK ARMATUREN GMBH"
+   }
+  ]
+ },
+ "000000422": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Wexcombe Robotics Inc",
+   "trade_name": "Wexcombe",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "000555042200",
+    "name": "WEXCOMBE ROBOTICS INC"
+   }
+  ]
+ },
+ "24ZZZCY6422Q1Z4": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Yarborough Plastics Pvt Ltd",
+   "trade_name": "Yarborough",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "6422005515614",
+    "name": "YARBOROUGH PLASTICS PVT LTD"
+   }
+  ]
+ },
+ "27ZZZCZ6423R1ZU": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Zelwood Pumps Pvt Ltd",
+   "trade_name": "Zelwood",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "6423005515651",
+    "name": "ZELWOOD PUMPS PVT LTD"
+   }
+  ]
+ },
+ "27ZZZCA6424S1ZG": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Aldermoor Tiles Pvt Ltd",
+   "trade_name": "Aldermoor",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "6424005515688",
+    "name": "ALDERMOOR TILES PVT LTD"
+   }
+  ]
+ },
+ "27ZZZCB6425T1ZC": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Bexcombe Filters Pvt Ltd",
+   "trade_name": "Bexcombe",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "6425005515725",
+    "name": "BEXCOMBE FILTERS PVT LTD"
+   }
+  ]
+ },
+ "08ZZZCC6426U1Z8": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Calloway Ropes Pvt Ltd",
+   "trade_name": "Calloway",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "6426005515762",
+    "name": "CALLOWAY ROPES PVT LTD"
+   }
+  ]
+ },
+ "27ZZZCD6427V1Z4": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Dovercote Lamps Pvt Ltd",
+   "trade_name": "Dovercote",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "6427005515799",
+    "name": "DOVERCOTE LAMPS PVT LTD"
+   }
+  ]
+ },
+ "07ZZZCE6428W1Z2": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Eastlyn Motors Pvt Ltd",
+   "trade_name": "Eastlyn",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "6428005515836",
+    "name": "EASTLYN MOTORS PVT LTD"
+   }
+  ]
+ },
+ "27ZZZCF6429X1ZW": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Farrowdale Crates Pvt Ltd",
+   "trade_name": "Farrowdale",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "6429005515873",
+    "name": "FARROWDALE CRATES PVT LTD"
+   }
+  ]
+ },
+ "33ZZZCG6430Y1Z7": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Greywell Panels Pvt Ltd",
+   "trade_name": "Greywell",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "64280055918273",
+    "name": "GREYWELL PANELS PVT LTD"
+   }
+  ]
+ },
+ "36ZZZCH6431Z1ZX": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Hollins Fabrication Pvt Ltd",
+   "trade_name": "Hollins",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "6431005515947",
+    "name": "HOLLINS FABRICATION PVT LTD"
+   }
+  ]
+ },
+ "27ZZZCI6432A1Z9": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Inverleigh Studio Pvt Ltd",
+   "trade_name": "Inverleigh",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "6432005515984",
+    "name": "DEVIKA ANAND"
+   }
+  ]
+ },
+ "07ZZZCA6433B1ZG": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Ashwell Provisions Pvt Ltd",
+   "trade_name": "Ashwell",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "6433005516021",
+    "name": "ASHWELL PROVISIONS LLP"
+   }
+  ]
+ },
+ "24ZZZCK6434C1Z7": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Kingsmere Tools Pvt Ltd",
+   "trade_name": "Kingsmere",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "6434005516058",
+    "name": "KINGSMERE HOLDINGS PVT LTD"
+   }
+  ]
+ },
+ "19ZZZCL6435D1ZU": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Lavenby Chairs Pvt Ltd",
+   "trade_name": "Lavenby",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "6435005516095",
+    "name": "BRIDGELINE FINANCE LTD"
+   }
+  ]
+ },
+ "29ZZZCM6436E1ZP": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Millbrook Snacks Pvt Ltd",
+   "trade_name": "Millbrook",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "6436005516132",
+    "name": "MILLBROOK SNACKS PVT LTD"
+   }
+  ]
+ },
+ "24ZZZCN6437F1ZV": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Netherby Beverages Pvt Ltd",
+   "trade_name": "Netherby",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "64330055771908",
+    "name": "NETHERBY BEVERAGES PVT LTD"
+   }
+  ]
+ },
+ "29ZZZFE9901R1Z0": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Eastmoor Traders",
+   "trade_name": "Eastmoor",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "6438005516206",
+    "name": "EASTMOOR TRADERS"
+   }
+  ]
+ },
+ "27ZZZCO6439H1ZI": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Osterley Goods Pvt Ltd",
+   "trade_name": "Osterley",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "6439005516243",
+    "name": "OSTERLEY GOODS PVT LTD"
+   }
+  ]
+ },
+ "27ZZZCT1101K1ZX": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Tarkesh Packworks Private Limited",
+   "trade_name": "Tarkesh Packworks",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "50200061184410",
+    "name": "TARKESH PACKWORKS PRIVATE LIMITED"
+   },
+   {
+    "account": "50200061189999",
+    "name": "TARKESH PACKWORKS PRIVATE LIMITED"
+   }
+  ]
+ },
+ "27ZZZCP6441K1ZG": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Penhallow Stores Pvt Ltd",
+   "trade_name": "Penhallow",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "50200061184410",
+    "name": "PENHALLOW STORES PVT LTD"
+   }
+  ]
+ },
+ "27ZZZCQ6442L1ZC": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Quorn Signage Pvt Ltd",
+   "trade_name": "Quorn",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "6442005516354",
+    "name": "QUORN SIGNAGE PVT LTD"
+   }
+  ]
+ },
+ "27ZZZCR6443M1Z8": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Ridgeway Cleaning Pvt Ltd",
+   "trade_name": "Ridgeway",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "000405550047",
+    "name": "RIDGEWAY CLEANING PVT LTD"
+   }
+  ]
+ },
+ "24ZZZCS6444N1ZA": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Stanbridge Metals Pvt Ltd",
+   "trade_name": "Stanbridge",
+   "status": "Cancelled"
+  },
+  "banks": [
+   {
+    "account": "6444005516428",
+    "name": "STANBRIDGE METALS PVT LTD"
+   }
+  ]
+ },
+ "08ZZZCT6445P1ZY": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Tillingham Boards Pvt Ltd",
+   "trade_name": "Tillingham",
+   "status": "Cancelled"
+  },
+  "banks": [
+   {
+    "account": "6445005516465",
+    "name": "TILLINGHAM BOARDS PVT LTD"
+   }
+  ]
+ },
+ "27ZZZCU6446Q1ZU": {
+  "banks": [
+   {
+    "account": "6446005516502",
+    "name": "UPWEY POLYMERS PVT LTD"
+   }
+  ]
+ },
+ "19ZZZCV6447R1ZN": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Lakeside Dairy Pvt Ltd",
+   "trade_name": "Verwood",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "6447005516539",
+    "name": "VERWOOD TRADING PVT LTD"
+   }
+  ]
+ },
+ "07ZZZCW6448S1ZO": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Winslade Printing Pvt Ltd",
+   "trade_name": "Winslade",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "0",
+    "name": "WINSLADE PRINTING PVT LTD"
+   },
+   {
+    "account": "64500055019283",
+    "name": "WINSLADE PRINTING PVT LTD"
+   }
+  ]
+ },
+ "29ZZZCY6449T1ZD": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Yelverton Foods Pvt Ltd",
+   "trade_name": "Yelverton",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "6449005516613",
+    "name": "YELVERTON FOODS PVT LTD",
+    "blocked": "ACCOUNT_BLOCKED"
+   }
+  ]
+ },
+ "33ZZZCZ6450U1ZS": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Zennor Supplies Pvt Ltd",
+   "trade_name": "Zennor",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "6450005516650",
+    "name": null
+   }
+  ]
+ },
+ "27ZZZCK6451V1ZX": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Karvostan Test Shipping Company",
+   "trade_name": "Karvostan",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "6451005516687",
+    "name": "KARVOSTAN TEST SHIPPING COMPANY"
+   }
+  ]
+ },
+ "ZZZPG6452W": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Mahesh Gaikwad",
+   "trade_name": "Gaikwad Carpentry",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "6452005516724",
+    "name": "MAHESH GAIKWAD"
+   }
+  ]
+ },
+ "36ZZZCA6453X1Z2": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Abbotsleigh Software Pvt Ltd",
+   "trade_name": "Abbotsleigh",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "6453005516761",
+    "name": "ABBOTSLEIGH SOFTWARE PVT LTD"
+   }
+  ]
+ },
+ "GB000000461": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Brackenfold Design Ltd",
+   "trade_name": "Brackenfold",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "GB23BRAK00000055500461",
+    "name": "BRACKENFOLD DESIGN LTD"
+   }
+  ]
+ },
+ "200000462K": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Castleford Analytics Pte Ltd",
+   "trade_name": "Castleford",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "0005550462",
+    "name": "CASTLEFORD ANALYTICS PTE LTD"
+   }
+  ]
+ },
+ "33ZZZFO1103M1ZX": {
+  "tax": {
+   "state": "found",
+   "legal_name": "Ombrel Freight Lines LLP",
+   "trade_name": "Ombrel Freight",
+   "status": "Active"
+  },
+  "banks": [
+   {
+    "account": "000405112093",
+    "name": "OMBREL FREIGHT LINES LLP"
+   },
+   {
+    "account": "918020055550471",
+    "name": "OMBREL FREIGHT LINES LLP"
+   },
+   {
+    "account": "918020055550473",
+    "name": "JOSEPH OMBREL"
+   },
+   {
+    "account": "50200061184410",
+    "name": "OMBREL FREIGHT LINES LLP"
+   },
+   {
+    "account": "918020055550475",
+    "name": "CRESTLINE MOVERS LLP"
    }
   ]
  }

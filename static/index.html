@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Countersign</title>
-<meta name="description" content="Checks what a new vendor claims against the documents they send, and explains every decision.">
+<meta name="description" content="Vendor onboarding and verification.">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='4' fill='%2317233b'/><rect x='7' y='10' width='18' height='4' fill='%23f3d84f'/><rect x='7' y='18' width='11' height='4' fill='%23f3d84f'/></svg>">
 <link rel="preload" href="/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
@@ -11,13 +11,13 @@
 </head>
 <body>
 <header class="bar"><a class="brand" href="#/"><span class="mark" aria-hidden="true"></span>Countersign</a>
-  <nav aria-label="Main"><a href="#/">Inbox <span id="waiting" hidden></span></a><a href="#/tests">Test vendors</a><a href="#/vendors">Vendors</a><a href="#/connections">Connections</a><a href="#/rules">How it decides</a></nav>
-  <button class="quiet" id="reset">Reset demo</button></header>
+  <nav aria-label="Main"><a href="#/">Applications <span id="waiting" hidden></span></a><a href="#/vendors">Vendors</a><a href="#/tests">Test vendors</a><a href="#/connections">Integrations</a><a href="#/policy" target="_blank">Vendor policy</a></nav></header>
 <header class="portal"><strong id="buyer"></strong><span id="purpose">Vendor registration</span></header>
 <main id="main" tabindex="-1"></main>
+<footer class="foot"><span id="footco"></span><a href="#/policy">Vendor Onboarding Policy</a><a id="footmail" href="#/"></a></footer>
 <div id="toast" role="status" aria-live="polite"></div>
-<dialog id="ask"><form method="dialog"><h2>Reset the demo?</h2><p>This clears every submission in your workspace and restores the original vendor list. Other visitors are not affected.</p><div class="row"><button value="yes" class="primary">Reset the demo</button><button value="no">Keep it</button></div></form></dialog>
-<dialog id="invite"><form method="dialog"><h2>Invite a vendor</h2><p>Send this link. It works on any device, and what they send arrives in your inbox.</p><div class="linkbox"><code id="invitelink"></code></div><div class="row"><button type="button" class="primary" id="copyinvite">Copy link</button><a class="button" id="openinvite" href="#/">Open it as the vendor</a><button value="close">Close</button></div></form></dialog>
+<dialog id="ask"><form method="dialog"><h2>Reset data?</h2><p>All applications will be deleted and the vendor list restored to its original state.</p><div class="row"><button value="yes" class="primary">Reset data</button><button value="no">Cancel</button></div></form></dialog>
+<dialog id="invite"><form method="dialog"><h2>Invite vendor</h2><p>Share this registration link with the vendor.</p><div class="linkbox"><code id="invitelink"></code></div><div class="row"><button type="button" class="primary" id="copyinvite">Copy link</button><a class="button" id="openinvite" href="#/" target="_blank">Open link</a><button value="close">Close</button></div></form></dialog>
 <script src="/app.js"></script>
 </body>
 </html>
