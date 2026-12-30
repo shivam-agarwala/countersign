@@ -12,7 +12,7 @@ _lock = threading.RLock()
 
 class _Sqlite:
     """For running on one computer: a file on disk, nothing to install."""
-    keeps = "a file on this server"
+    keeps = "a temporary file on this server" if os.getenv("DATABASE_URL") else "a file on this server"
     def __init__(self, path):
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.executescript("create table if not exists records(kind text, ws text, id text, at real, data text, primary key(kind, ws, id)); create index if not exists by_ws on records(kind, ws, at); create table if not exists blobs(sha text primary key, data blob);")
@@ -51,7 +51,17 @@ class _Records:
     def clear(self, ws): self.e.run("delete from records where ws=?", (ws,))
 
 
-db = _Records(_Postgres(os.environ["DATABASE_URL"]) if os.getenv("DATABASE_URL") else _Sqlite(VAR / "countersign.db"))
+def _engine():
+    """A new or waking database can take a minute to answer. If it never does, the site still works, from a local file."""
+    if url := os.getenv("DATABASE_URL"):
+        for wait in (3, 5, 7, 10, 10, 0):
+            try: return _Postgres(url)
+            except Exception as e: print("The database did not answer:", type(e).__name__, flush=True); time.sleep(wait)
+        print("Continuing with a local file. Records will not be kept when the server sleeps.", flush=True)
+    return _Sqlite(VAR / "countersign.db")
+
+
+db = _Records(_engine())
 
 
 # ---- uploaded files, stored once however often they are sent. The documents of the test vendors ship with the app.
