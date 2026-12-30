@@ -20,8 +20,10 @@
  "email": "accounts@quillmark.example",
  "phone": "+91 80 5550 0316",
  "account_number": "4312007816",
- "bank_code": "KKBK0008106",
+ "bank_code": "KKBK0008034",
  "account_holder": "Quillmark Labels Pvt Ltd",
  "sign_name": "Farida Khan",
- "sign_role": "Director"
+ "sign_role": "Director",
+ "owners": "Farida Khan",
+ "bank_name": "KKBK"
 }

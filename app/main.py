@@ -4,10 +4,10 @@ from fastapi import FastAPI, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from . import api, store, watchlist
+from . import api, pipeline, store, watchlist
 
 app = FastAPI(title="Countersign", docs_url=None, redoc_url=None)
-store.recover()
+pipeline.recover()
 threading.Thread(target=watchlist.load, daemon=True).start()  # so the first vendor does not wait for the download
 
 

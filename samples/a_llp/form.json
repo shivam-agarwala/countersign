@@ -23,5 +23,7 @@
  "bank_code": "UTIB0000710",
  "account_holder": "Corvina Prints LLP",
  "sign_name": "Asha Pillai",
- "sign_role": "Partner"
+ "sign_role": "Partner",
+ "owners": "Asha Pillai",
+ "bank_name": "UTIB"
 }

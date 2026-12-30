@@ -23,5 +23,7 @@
  "bank_code": "HDFC0001102",
  "account_holder": "Tamarisk Foods Pvt Ltd",
  "sign_name": "Hetal Shah",
- "sign_role": "Director"
+ "sign_role": "Director",
+ "owners": "Hetal Shah",
+ "bank_name": "HDFC"
 }

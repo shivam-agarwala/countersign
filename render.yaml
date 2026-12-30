@@ -1,5 +1,6 @@
 # Free, no card. It sleeps after 15 minutes without visitors, and the next visitor waits about a minute.
-# Optional keys (GEMINI_API_KEY, CASHFREE_CLIENT_ID, CASHFREE_CLIENT_SECRET) go in the Render dashboard, under Environment. Never here.
+# DATABASE_URL keeps records when it sleeps. Use the internal URL of a Render Postgres database.
+# Optional keys (DATABASE_URL, GEMINI_API_KEY, CASHFREE_CLIENT_ID, CASHFREE_CLIENT_SECRET) go in the Render dashboard, under Environment. Never here.
 services:
   - type: web
     name: countersign

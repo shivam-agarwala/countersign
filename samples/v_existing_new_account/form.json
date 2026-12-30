@@ -13,7 +13,7 @@
  "legal_name": "Tarkesh Packworks Private Limited",
  "tax_id": "27ZZZCT1101K1ZX",
  "pan": "ZZZCT1101K",
- "address": "Unit 83, Industrial Estate",
+ "address": "Unit 12, Industrial Estate",
  "city": "Pune",
  "postcode": "411019",
  "contact_name": "Vivek Tarkesh",
@@ -23,5 +23,7 @@
  "bank_code": "HDFC0004410",
  "account_holder": "Tarkesh Packworks Private Limited",
  "sign_name": "Vivek Tarkesh",
- "sign_role": "Director"
+ "sign_role": "Director",
+ "owners": "Vivek Tarkesh",
+ "bank_name": "ICIC"
 }

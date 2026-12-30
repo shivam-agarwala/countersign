@@ -18,10 +18,12 @@
  "postcode": "395002",
  "contact_name": "Kunal Desai",
  "email": "office@verdane.example",
- "phone": "+91 261 5550 0222",
+ "phone": "+91 261 555 0222",
  "account_number": "918020055210077",
  "bank_code": "UTIB0002204",
  "account_holder": "Verdane Textiles Pvt Ltd",
  "sign_name": "Kunal Desai",
- "sign_role": "Director"
+ "sign_role": "Director",
+ "owners": "Kunal Desai",
+ "bank_name": "UTIB"
 }

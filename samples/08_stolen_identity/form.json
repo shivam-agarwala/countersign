@@ -23,5 +23,7 @@
  "bank_code": "YESB0000726",
  "account_holder": "Solvane Chemicals Pvt Ltd",
  "sign_name": "Leela Menon",
- "sign_role": "Director"
+ "sign_role": "Director",
+ "owners": "Leela Menon",
+ "bank_name": "YESB"
 }

@@ -20,8 +20,10 @@
  "email": "accounts@pellmore.example",
  "phone": "+91 80 5550 0299",
  "account_number": "4312007811",
- "bank_code": "KKBK0008106",
+ "bank_code": "KKBK0008034",
  "account_holder": "Pellmore Tools Pvt Ltd",
  "sign_name": "Nikhil Shetty",
- "sign_role": "Director"
+ "sign_role": "Director",
+ "owners": "Nikhil Shetty",
+ "bank_name": "KKBK"
 }

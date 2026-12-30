@@ -7,3 +7,4 @@ pypdfium2==5.15.2
 pytesseract==0.3.13
 pillow==13.0.0
 cryptography>=45
+psycopg[binary]==3.3.11

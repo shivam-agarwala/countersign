@@ -1,12 +1,12 @@
 import io, json, os, sys, tempfile
 from datetime import date
 from pathlib import Path
-os.environ.update(COUNTERSIGN_VAR=tempfile.mkdtemp(), STAGE_PAUSE_MS="0", WATCHLIST="off")
+os.environ.update(COUNTERSIGN_VAR=tempfile.mkdtemp(), STAGE_PAUSE_MS="0", WATCHLIST="off", SEED="off")
 for k in ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "CASHFREE_CLIENT_ID", "CASHFREE_CLIENT_SECRET", "CASHFREE_PUBLIC_KEY", "CASHFREE_ENV"): os.environ.pop(k, None)
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import httpx, pytest
 from fastapi.testclient import TestClient
-from app import api, external, extract, identity as I, names, pipeline, questions as Q, rules, store, watchlist
+from app import api, banks, external, extract, identity as I, names, pipeline, questions as Q, rules, store, watchlist
 from app.main import app
 from app.testpacks import CASES
 
@@ -146,7 +146,7 @@ def test_three_strikes_goes_to_a_person():
 
 # ---- the form asks only what applies
 def test_questions_follow_the_vendor():
-    f = form(); assert set(Q.documents(f)) == {"tax", "pan", "bank", "quality"} and "owners" not in Q.fields(f)
+    f = form(); assert set(Q.documents(f)) == {"tax", "pan", "bank", "quality"} and "owners" in Q.fields(f) and "owners" not in Q.fields(f | {"entity_type": "proprietor"})
     assert "licence" in Q.documents(form(supply="food")) and {"labour", "insurance"} <= set(Q.documents(form(supply="labour"))) and "security" in Q.fields(form(supply="software", handles_data="yes"))
     g = pipeline.clean_form({"country": "DE", "entity_type": "company", "treaty": "yes"}); assert {"incorporation", "trc", "form41", "nope"} <= set(Q.documents(g)) and "pan" not in Q.fields(g) and Q.fields(g)["owners"] == "must"
 def test_every_question_has_a_format_or_a_reader(): assert all(v[0] in Q.STEPS for v in Q.FIELDS.values()) and all(len(v) == 4 for v in Q.FIELDS.values())
@@ -200,7 +200,9 @@ def test_screening(monkeypatch):
 
 
 # ---- the AI reader, with the network replaced
-def fake(monkeypatch, body, code=200):
+def fake(monkeypatch, body, code=200, always=True):
+    extract._seen.clear()
+    if always: monkeypatch.setattr(extract, "_sure", lambda v, doc: False)
     monkeypatch.setenv("GEMINI_API_KEY", "x")
     monkeypatch.setattr(extract.httpx, "post", lambda url, **k: httpx.Response(code, request=httpx.Request("POST", url), json={"candidates": [{"content": {"parts": [{"text": json.dumps(body(k["json"]["contents"][0]["parts"][0]["text"]) if body else None)}]}}]}))
 def ai(text):
@@ -208,7 +210,56 @@ def ai(text):
     if "Cancelled cheque" in text: return dict(doc_type="bank", account_holder="BRINDLE PACKAGING PVT LTD", account_number=f["account_number"], bank_code=f["bank_code"])
     if "Permanent Account Number details" in text: return dict(doc_type="pan", pan=f["pan"], legal_name=f["legal_name"])
     return dict(doc_type="tax", tax_id=f["tax_id"], legal_name=f["legal_name"], status="Active")
+def test_ai_only_reads_what_is_unclear(c, monkeypatch): fake(monkeypatch, ai, always=False); assert go(c, "01_clean")["reader"] == "Built-in reader" and go(c, "a_angle")["reader"].count("gemini") == 1
 def test_ai_happy(c, monkeypatch): fake(monkeypatch, ai); r = go(c, "01_clean"); assert r["status"] == "approved" and r["reader"].startswith("gemini")
 def test_ai_invented_value(c, monkeypatch): fake(monkeypatch, lambda t: ai(t) | ({"account_holder": "Someone Else Ltd"} if "cheque" in t else {})); assert "traceable" in problems(go(c, "01_clean"))
 @pytest.mark.parametrize("body,code", [(None, 429), (lambda t: "text", 200)])
-def test_ai_failure_falls_back(c, monkeypatch, body, code): fake(monkeypatch, body, code); r = go(c, "01_clean"); assert r["status"] == "approved" and r["reader"] == "Pattern reader"
+def test_ai_failure_falls_back(c, monkeypatch, body, code): fake(monkeypatch, body, code); r = go(c, "01_clean"); assert r["status"] == "approved" and r["reader"] == "Built-in reader"
+
+
+# ---- what a sceptical evaluator would try
+NORTH = "Petworth Logistics North Pvt Ltd"
+@pytest.mark.parametrize("a,b,how", [("Reva Steels", "Rewa Steels", "near"), (NORTH, NORTH.replace("North", "South"), "near"), ("Kumar Works 1 Pvt Ltd", "Kumar Works 2 Pvt Ltd", "near"), ("Rohan K Mehta", "Rohan Kumar Mehta", "near"), ("Brindle Packaging Pvt Ltd", "M/S. BRINDLE PACKAGING PRIVATE LIMITED", "exact"),
+                                     ("Ashwell LLP", "Ashwell Pvt Ltd", "kind"), ("\u0930\u093e\u092e \u0938\u094d\u091f\u0940\u0932", "\u0936\u094d\u0930\u0940 \u0917\u0923\u0947\u0936", "no"), ("Mr. Rohan Kulkarni", "Rohan Kulkarni", "exact")])
+def test_only_exact_names_pass(a, b, how): assert names.same_name(a, b) == how and names.matches(a, b) == (how == "exact")
+@pytest.mark.parametrize("cut,ok", [("FENNIMORE OFFICE FURNITURE PRIVATE L", True), ("FENNIMORE OFFICE FURNITURE", True), ("FENNIMORE OFFICE FURNIT", False), ("FENNIMORE OFFICE", False)])
+def test_shortened_bank_names(cut, ok): assert names.matches(cut, "Fennimore Office Furniture Pvt Ltd") == ok
+@pytest.mark.parametrize("k,v", [("phone", "00000000"), ("phone", "+91 12345"), ("address", "x"), ("city", "1"), ("contact_name", "1"), ("sign_role", "."), ("started", "2099"), ("website", "zzz"), ("reg_number", "HELLO"), ("account_number", "00000000"), ("legal_name", "\u0930\u093e\u092e \u0938\u094d\u091f\u0940\u0932")])
+def test_implausible_answers(k, v): assert k in rules.format_problems(form(**{k: v}))
+def test_real_answers_are_not_refused(): assert not rules.format_problems(form(phone="079-26401234", reg_number="U21000MH2015PTC123456", website="https://brindle.example.com/about", started="2015")) and not rules.format_problems(form(phone="98200 12345"))
+def test_leading_zeros_do_not_hide_a_blocked_account(): f = form(account_number="0007012339911", bank_code="YESB0000991"); assert status(rules.check_known(f, store._csv("vendors.csv"), [], []), "blocked") == "reject"
+
+
+@pytest.mark.parametrize("bank,ifsc,word", [("HDFC", "ICIC0000004", "belongs to ICICI Bank"), ("UBIN", "ANDB0000363", "now part of Union Bank of India")])
+def test_bank_and_ifsc_must_agree(bank, ifsc, word): assert word in rules.format_problems(form(bank_name=bank, bank_code=ifsc))["bank_code"]
+def test_every_listed_bank_has_branches(): assert all(banks._BRANCHES.get(k) for k in banks.LISTED) and banks.exists("HDFC0001102") and not banks.exists("ICIC0ZZZ999")
+def test_unlisted_bank_needs_name_and_branch(): x = Q.fields(form(bank_name="other")); assert x["bank_other"] == x["bank_branch"] == "must" and "bank_branch" not in Q.fields(form())
+def test_branch_lookup_survives_an_outage(monkeypatch): banks._cache.clear(); monkeypatch.setattr(banks.httpx, "get", lambda *a, **k: (_ for _ in ()).throw(httpx.ConnectError("down"))); assert banks.describe(banks.branch("HDFC0001102")) == "HDFC Bank (branch code 001102)"
+
+
+def act(c, r, what, **b): return c.post(f"/api/submissions/{r['id']}/{what}", json=b)
+def odd_pan(): return api.pack("05_wrong_document")[1]["tax"]
+def test_reviewer_can_read_a_document_by_hand(c):
+    f, d = api.pack("a_real_layout"); real = extract._built_in
+    try:
+        extract._seen.clear(); extract._built_in = lambda doc: real(doc) | ({"doc_type": "other"} if "INCOME TAX" in doc.text and "Goods and" not in doc.text else {})  # a layout the reader does not know
+        r = send(c, f, d); assert problems(r) == {"wrong_document"} and [x["slot"] for x in r["readable"]] == ["pan"]
+        assert act(c, r, "read", slot="pan", values={"pan": f["pan"]}, reason="clearly legible").status_code == 422 and act(c, r, "read", slot="tax", values={}, reason="clearly legible").status_code == 422
+        assert act(c, r, "read", slot="pan", values={"pan": f["pan"], "legal_name": f["legal_name"]}, reason="clearly legible").status_code == 200
+        r = get(c, r["id"]); assert r["status"] == "approved" and r["documents"]["pan"]["reader"] == "Reviewer" and "by hand" in str(r["log"])
+        r = send(c, f | {"tax_id": f["tax_id"]}, d); act(c, r, "read", slot="pan", values={"pan": "ZZZCA6419D", "legal_name": f["legal_name"]}, reason="mistyped on purpose"); assert "traceable" in problems(get(c, r["id"]))
+    finally: extract._built_in = real; extract._seen.clear()
+def test_reviewer_can_accept_a_difference_but_not_a_wrong_number(c):
+    r = go(c, "d_entity"); a = r["acceptable"][0]; assert act(c, r, "accept", check=a["check"], detail=a["detail"], reason="converted last month").status_code == 200 and get(c, r["id"])["status"] == "approved"
+    r = go(c, "d_pan"); assert not r["acceptable"] and act(c, r, "accept", check="pan_number", detail="x", reason="looks fine").status_code == 422
+def test_acceptance_ends_when_the_evidence_changes(c):
+    r = go(c, "d_licence"); a = r["acceptable"][0]; x = store.get_run(c.cookies["ws"], r["id"]); x["accepted"] = [{"id": a["check"], "detail": "It is for Another Firm, not this one.", "reason": "seen"}]; store.save_run(x); pipeline.again(x, "again"); assert "paper_name" in problems(get(c, r["id"]))
+
+
+def test_interrupted_checks_start_again(c):
+    r = go(c, "01_clean"); x = store.get_run(c.cookies["ws"], r["id"]); x["status"] = "running"; store.save_run(x); pipeline.recover(); assert get(c, r["id"])["status"] == "approved" and len(c.get("/api/vendors").json()["vendors"]) == 4
+    x = store.get_run(c.cookies["ws"], r["id"]); x |= {"status": "running", "restarts": 2}; store.save_run(x); pipeline.recover(); r = get(c, r["id"]); assert r["status"] == "failed" and r["can_recheck"] and act(c, r, "recheck").status_code == 200 and get(c, r["id"])["status"] == "approved"
+def test_opening_history_is_up_to_date(c, monkeypatch):
+    monkeypatch.setenv("SEED", "on"); runs = c.get("/api/submissions").json()["runs"]; seed = json.loads(store.SEED.read_text())["runs"]; assert len(runs) == len(seed) and runs[0]["created"] > runs[-1]["created"]
+    for r in seed: now = go(c, r["sample"]); assert (now["decision"]["headline"], now["decision"]["reason"], now["case"]["ok"]) == (r["decision"]["headline"], r["decision"]["reason"], True), "run scripts/make_seed.py"
+def test_one_file_with_everything(c): r = go(c, "a_one_file"); assert r["documents"]["pan"]["inside"] == "tax" and c.get(f"/api/submissions/{r['id']}/page/bank/2").status_code == 200 and c.get(f"/api/submissions/{r['id']}/page/bank/0").status_code == 404

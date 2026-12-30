@@ -20,8 +20,10 @@
  "email": "hello@nimbora.example",
  "phone": "+91 22 5550 0244",
  "account_number": "7012340055",
- "bank_code": "KKBK0008106",
+ "bank_code": "KKBK0008034",
  "account_holder": "Nimbora Supplies LLP",
  "sign_name": "Sanjay Kapoor",
- "sign_role": "Partner"
+ "sign_role": "Partner",
+ "owners": "Sanjay Kapoor",
+ "bank_name": "YESB"
 }

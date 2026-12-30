@@ -10,7 +10,7 @@ If a source does not answer, the application goes to a reviewer. It is never app
 import base64, json, os, re, time
 from . import identity as I, watchlist
 from .store import DATA
-from .util import squash
+from .util import account, squash
 import httpx
 
 HOSTS = {"sandbox": "https://sandbox.cashfree.com/verification", "production": "https://api.cashfree.com/verification"}
@@ -96,10 +96,11 @@ def look_up(f, tries, kind="new"):
     watch = watchlist.screen([f["legal_name"], f["trade_name"], f["account_holder"], *re.split(r"[,;\n]+", f["owners"])], demo)
     if demo:
         src, d = {"source": "Test registry"}, DEMO.get(squash(f["tax_id"]) or squash(f["pan"]), {})
-        if d.get("down_first") and tries == 0: tax = bank = src | {"state": "down", "why": "the service timed out"}
+        if d.get("off"): tax = bank = {"state": "off", "why": "", "source": ""}
+        elif d.get("down_first") and tries == 0: tax = bank = src | {"state": "down", "why": "the service timed out"}
         else:
             tax = src | (d.get("tax") or {"state": "missing", "why": ""})
-            hit = next((b for b in d.get("banks", []) if b["account"] == squash(f["account_number"])), None)
+            hit = next((b for b in d.get("banks", []) if account(b["account"]) == account(f["account_number"])), None)
             bank = src | ({"state": "invalid", "why": "account not found"} if not hit else {"state": "blocked", "why": hit["blocked"]} if hit.get("blocked") else {"state": "valid", "name": hit["name"]})
         if f["bank_country"] != "IN": bank = NA
         if not f["tax_id"]: tax = NA

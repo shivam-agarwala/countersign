@@ -23,5 +23,7 @@
  "bank_code": "UTIB0000710",
  "account_holder": "Gladwyn Electricals Pvt Ltd",
  "sign_name": "Pooja Rane",
- "sign_role": "Director"
+ "sign_role": "Director",
+ "owners": "Pooja Rane",
+ "bank_name": "UTIB"
 }

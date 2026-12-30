@@ -23,5 +23,7 @@
  "bank_code": "YESB0000991",
  "account_holder": "Rivanta Trade Links Pvt Ltd",
  "sign_name": "V. Nair",
- "sign_role": "Director"
+ "sign_role": "Director",
+ "owners": "V. Nair",
+ "bank_name": "YESB"
 }

@@ -23,5 +23,7 @@
  "bank_code": "YESB0000991",
  "account_holder": "Nimbora Supplies LLP",
  "sign_name": "Sanjay Kapoor",
- "sign_role": "Partner"
+ "sign_role": "Partner",
+ "owners": "Sanjay Kapoor",
+ "bank_name": "YESB"
 }

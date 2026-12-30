@@ -14,6 +14,11 @@ def canon(s):
     return squash(s).translate(_CONFUSABLE)
 
 
+def account(s):
+    """Account numbers compare without leading zeros: banks print 38211900512 and 00000038211900512 for the same account."""
+    return canon(s).lstrip("0")
+
+
 def ratio(a, b):
     """How alike two strings are, 0 to 100: twice the longest shared sequence, over the combined length."""
     if a == b: return 100.0

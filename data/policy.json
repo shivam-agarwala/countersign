@@ -2,7 +2,7 @@
   "buyer_name": "Merrow Home Appliances Ltd",
   "max_rounds": 3,
   "remind_after_days": 3,
-  "max_pages": 5,
+  "max_pages": 25,
   "contact_email": "vendors@merrow.example",
   "policy_version": "1.0",
   "policy_effective": "1 December 2026",

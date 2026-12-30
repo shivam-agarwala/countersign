@@ -96,3 +96,6 @@ dialog{border:0;padding:26px;max-width:470px;width:calc(100vw - 32px);border-top
 @media(max-width:700px){.list.plain,.list.plain tbody,.list.plain tr,.list.plain th,.list.plain td{display:block;width:auto!important}.list.plain thead{display:none}.list.plain tr{border-top:1px solid var(--line);padding:10px 0}.list.plain th,.list.plain td{border:0;padding:1px 0}}
 .paper .req{color:var(--no);font-size:inherit}
 @media(max-width:900px){.policy{grid-template-columns:minmax(0,1fr);gap:20px}.policy nav{position:static}.policy article{padding:24px 18px}}
+.fixer{border-top:1px solid var(--line);padding:10px 0}.fixer:first-of-type{border-top:0}.fixer summary{cursor:pointer;font-weight:600}.fixer form{padding:10px 0 4px}.fixer label{display:block;font-weight:600;font-size:14px}.fixer input{width:100%;margin-top:4px}
+.claims th[scope=row]{overflow-wrap:normal;word-break:normal;min-width:88px}
+.page .stamp{left:76%;top:70%;font-size:4.6cqw;border-width:4px;opacity:.75}

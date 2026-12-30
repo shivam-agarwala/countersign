@@ -15,10 +15,10 @@ the vendor carries on. A link our records show but the vendor denied is a false 
 """
 import re
 from datetime import date, timedelta
-from . import identity as I
-from .names import matches, owns_account, same_name
+from . import banks, identity as I
+from .names import difference, matches, nearly_owns, owns_account, same_name
 from .questions import DOCS, PAYEE, documents, fields, home, label, third_party
-from .util import canon, parse_date, squash
+from .util import account, canon, parse_date, squash
 
 FREE_MAIL = {"gmail.com", "yahoo.com", "yahoo.co.in", "outlook.com", "hotmail.com", "rediffmail.com", "icloud.com", "proton.me"}
 CORE = ("tax", "pan", "bank", "msme")
@@ -44,19 +44,46 @@ def format_problems(f):
     if f["postcode"] and home(f) and not I.pin_states(f["postcode"]): p["postcode"] = f"{f['postcode']} is not a valid PIN code. It has 6 digits."
     if f["email"] and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]{2,}", f["email"]): p["email"] = f"{f['email']} is not a valid email address."
     if f["remit_email"] and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]{2,}", f["remit_email"]): p["remit_email"] = f"{f['remit_email']} is not a valid email address."
-    if f["phone"] and not 8 <= len(re.sub(r"\D", "", f["phone"])) <= 15: p["phone"] = "Give the full phone number, with area or country code."
+    if f["phone"] and (e := phone_problem(f)): p["phone"] = e
+    letters = lambda k: len(re.findall(r"[^\W\d_]", f[k]))
+    if f["legal_name"] and not I.has_latin(f["legal_name"]): p["legal_name"] = "Enter the name in English letters, as printed on your " + ("PAN." if home(f) else "registration certificate.")
+    if f["address"] and (letters("address") < 4 or len(f["address"]) < 8): p["address"] = "Enter the full address, with building and street or area."
+    for k in ("city", "contact_name", "sign_name", "sign_role", "owners", "staff_name", "bank_other", "bank_branch", "trade_name"):
+        if f[k] and letters(k) < 2: p[k] = f"Enter a valid {label(k, f)[0].lower() + label(k, f)[1:]}." if k != "owners" else "Enter the full name of each owner."
+    if f["started"] and not (re.fullmatch(r"\d{4}", f["started"]) and 1800 <= int(f["started"]) <= date.today().year): p["started"] = f"Enter a year up to {date.today().year}, such as 2015."
+    if f["website"] and not re.fullmatch(r"(https?://)?([\w-]+\.)+[a-z]{2,}(/\S*)?", f["website"], re.I): p["website"] = f"{f['website']} is not a valid website address."
+    if f["reg_number"] and home(f) and f["entity_type"] in ("company", "firm") and not re.fullmatch(r"[LUF]\d{5}[A-Z]{2}\d{4}[A-Z]{3}\d{6}|[A-Z]{3}-?\d{4}", f["reg_number"].upper().replace(" ", "")): p["reg_number"] = f"{f['reg_number']} is not a valid company number. A CIN has 21 characters and an LLPIN looks like AAB-1234."
     if f["udyam"] and not re.fullmatch(r"UDYAM-[A-Z]{2}-\d{2}-\d{7}", f["udyam"]): p["udyam"] = f"{f['udyam']} is not a valid Udyam number. It should look like UDYAM-MH-26-0012345."
     if f["bank_code"]:
         if f["bank_country"] == "IN" and not I.valid_ifsc(f["bank_code"]): p["bank_code"] = f"{f['bank_code']} is not a valid IFSC. It has 11 characters and the fifth is always zero."
+        elif f["bank_country"] == "IN" and (e := bank_problem(f)): p["bank_code"] = e
         if f["bank_country"] != "IN":
             if not I.valid_swift(f["bank_code"]): p["bank_code"] = f"{f['bank_code']} is not a valid SWIFT code. It has 8 or 11 characters."
             elif squash(f["bank_code"])[4:6] != f["bank_country"]: p["bank_code"] = f"This SWIFT code belongs to a bank in {I.BANK_COUNTRIES.get(squash(f['bank_code'])[4:6], 'another country')}, not {I.BANK_COUNTRIES[f['bank_country']]}."
     if f["account_number"]:
         if f["bank_country"] == "IN" and not re.fullmatch(r"\d{8,18}", squash(f["account_number"])): p["account_number"] = "An Indian account number has 8 to 18 digits."
+        elif len(set(squash(f["account_number"]))) < 2: p["account_number"] = "Enter the account number printed on your cheque or statement."
         elif f["bank_country"] != "IN" and I.is_iban(f["account_number"]):
             if not I.valid_iban(f["account_number"]): p["account_number"] = "This IBAN has a mistyped character. Its check digits do not fit."
             elif squash(f["account_number"])[:2] != f["bank_country"]: p["account_number"] = f"This IBAN starts with {squash(f['account_number'])[:2]}, which is not {I.BANK_COUNTRIES[f['bank_country']]}."
     return p
+
+
+def phone_problem(f):
+    """The number has to be real enough to ring: bank changes are confirmed on it."""
+    d = re.sub(r"\D", "", f["phone"]); full = "Enter the full phone number, with area or country code."
+    if len(set(d)) < 3: return "This does not look like a real phone number. " + full
+    if home(f) and (f["phone"].startswith("+91") or not f["phone"].startswith("+")):
+        n = d[2:] if f["phone"].startswith("+91") or len(d) == 12 and d[:2] == "91" else d.lstrip("0")
+        return None if len(n) == 10 and n[0] != "0" else "An Indian phone number has 10 digits, with the area code for a landline."
+    return None if 8 <= len(d) <= 15 else full
+
+
+def bank_problem(f):
+    """Does this IFSC belong to the bank the vendor chose?"""
+    c = squash(f["bank_code"])[:4]; real, chosen = banks.bank_of(c), banks.LISTED.get(f["bank_name"])
+    if c in banks.MERGED: old, new = banks.MERGED[c]; return f"{old} is now part of {new} and its old codes no longer work. Enter the new IFSC from your {new} cheque book or passbook."
+    if chosen and c != f["bank_name"]: return f"This IFSC belongs to {real or 'a different bank'}, but you selected {chosen}. A {chosen} IFSC starts with {f['bank_name']}."
 
 
 def check_form(f, kind="new"):
@@ -69,7 +96,7 @@ def check_form(f, kind="new"):
     for k, e in bad.items():
         if k == "tax_id" and pan_ok: e += " " + I.gstin_slip(f["tax_id"], f["pan"]) + ""
         if k == "pan" and gst_ok: e += f" The GSTIN is valid and contains PAN {I.pan_in(f['tax_id'])}."
-        out.append(check("format", f"Format of {label(k, f)}", "vendor", e, e, [k] + (["country"] if k == "tax_id" and not home(f) else []), field=k))
+        out.append(check("format", f"Format of {label(k, f)}", "vendor", e, e, (["country"] if k == "tax_id" and not home(f) else ["bank_name"] if k == "bank_code" and bank_problem(f) else []) + [k], ["bank"] if k == "bank_code" and squash(f[k])[:4] in banks.MERGED and f["bank_country"] == "IN" else [], field=k))
     if not bad: out.append(check("format", "Number formats", "pass", f"All numbers follow the {I.COUNTRIES[f['country']][0]} format" + (", and the GSTIN check character is valid." if gst_ok else ".")))
     if f["email"].split("@")[-1].lower() in FREE_MAIL and f["entity_type"] == "company": out.append(check("mail", "Email address", "info", "The company uses a free email provider. Noted for information."))
     return out
@@ -145,10 +172,16 @@ def check_identity(f, ev):
     return out
 
 
-def _name_check(id, title, f, shown, slot):
-    how = same_name(f["legal_name"], shown)
+def _name_check(id, title, f, shown, slot, other=None):
+    """other is the name on the tax registration, when a different paper is being checked."""
+    if not I.has_latin(f["legal_name"]): return check(id, title, "info", f"The {doc(slot)} shows {shown}. Compared once the name is entered in English letters.")
+    how = "exact" if matches(shown, f["legal_name"]) else same_name(f["legal_name"], shown)
     if how == "exact": return check(id, title, "pass", f"The {doc(slot)} shows {shown}.")
-    if how == "near": return check(id, title, "info", f"The {doc(slot)} shows {shown}. Accepted as a minor spelling variation.")
+    if how == "near":
+        differ = difference(f["legal_name"], shown)
+        if other and matches(other, shown): return check(id, title, "info", f"The {doc(slot)} shows {shown}, the same as the tax registration.")
+        if slot == "tax": return check(id, title, "vendor", f"The form says {f['legal_name']}, the {doc(slot)} says {shown}. The difference is {differ}.", f"Your {doc(slot)} shows the name {shown}, and you entered {f['legal_name']}. Enter the name exactly as shown, or send the document for the right business.", ["legal_name"], [slot])
+        return check(id, title, "person", f"The {doc(slot)} shows {shown}, the application says {f['legal_name']}. The difference is {differ}. It may be a spelling slip or another business.")
     extra = " The names are similar but refer to different legal entities." if how == "kind" else ""
     return check(id, title, "vendor", f"The form says {f['legal_name']}, the {doc(slot)} says {shown}.{extra}", f"The name on your {doc(slot)} ({shown}) is not the legal name you entered ({f['legal_name']}). Send the document for the right business, or correct the name.", ["legal_name"], [slot])
 
@@ -172,7 +205,8 @@ def compare(f, ev):
         if not p["pan"]: out.append(check("pan_number", "PAN on document", "person", "No PAN could be read from the PAN document."))
         elif f["pan"] and canon(p["pan"]) != canon(f["pan"]): out.append(check("pan_number", "PAN on document", "vendor", f"The form says {f['pan']}, the document says {p['pan']}.", f"You entered PAN {f['pan']}, but your document shows {p['pan']}. Correct the form or send the right document.", ["pan"], ["pan"]))
         elif f["pan"]: out.append(check("pan_number", "PAN on document", "pass", "The PAN document shows the same number."))
-        if p["legal_name"]: out.append(_name_check("pan_name", "Name on PAN", f, p["legal_name"], "pan"))
+        if p["legal_name"]: out.append(_name_check("pan_name", "Name on PAN", f, p["legal_name"], "pan", (ev.get("tax") or {}).get("legal_name")))
+        else: out.append(check("pan_name", "Name on PAN", "person", "No name could be read from the PAN document. Compare it by hand."))
     if m := ev.get("msme"):
         if canon(m["udyam"]) != canon(f["udyam"]): out.append(check("msme", "MSME status", "vendor", f"The form says {f['udyam']}, the certificate says {m['udyam'] or 'nothing readable'}.", "Your Udyam number does not match your certificate. Correct the entry or send the matching document.", ["udyam"], ["msme"]))
         elif (m["enterprise_type"] or "").lower() in ("micro", "small"): out.append(check("msme", "MSME status", "pass", f"Registered as a {m['enterprise_type'].lower()} enterprise.", condition=f"Payment due within 45 days under agreed written terms, or 15 days without (MSMED Act, {m['enterprise_type'].lower()} enterprise)."))
@@ -180,7 +214,8 @@ def compare(f, ev):
     for t, v in ev.items():  # every other paper must at least be about this vendor
         if t in CORE: continue
         if not v["legal_name"]: out.append(check("paper_name", Doc(t), "person", f"No business name could be read from the {doc(t)}. Manual check required."))
-        elif matches(v["legal_name"], f["legal_name"]) or (f["trade_name"] and matches(v["legal_name"], f["trade_name"])): out.append(check("paper_name", Doc(t), "pass", f"Issued to {v['legal_name']}."))
+        elif matches(v["legal_name"], f["legal_name"]) or (f["trade_name"] and matches(v["legal_name"], f["trade_name"])) or matches(v["legal_name"], (ev.get("tax") or {}).get("legal_name")): out.append(check("paper_name", Doc(t), "pass", f"Issued to {v['legal_name']}."))
+        elif t != "quality" and same_name(v["legal_name"], f["legal_name"]) == "near": out.append(check("paper_name", Doc(t), "person", f"Issued to {v['legal_name']}, the application says {f['legal_name']}. The difference is {difference(f['legal_name'], v['legal_name'])}."))
         else: out.append(check("paper_name", Doc(t), "info" if t == "quality" else "vendor", f"It is for {v['legal_name']}, not {f['legal_name']}.", f"Your {doc(t)} is for {v['legal_name']}. Send the one for {f['legal_name']}.", docs=[t]))
     return out + check_dates(ev) or [check("compare", "Form against documents", "info", "No valid documents to compare yet.")]
 
@@ -194,18 +229,25 @@ def check_history(docs):
     return [check("history", "File history", "info", "Last saved with editing software: " + listed(f"{t} ({m})" for t, m in hits) + ". Noted for information.")] if hits else []
 
 
-def check_bank(f, ev):
-    out, b = [], ev.get("bank")
+def check_bank(f, ev, branch=None):
+    """branch: what the branch list says about this IFSC. None if no such branch, {} if it was not looked up."""
+    out, b = [], ev.get("bank"); tax_name = (ev.get("tax") or {}).get("legal_name")
+    if tax_name and (same_name(tax_name, f["legal_name"]) == "near" or not I.has_latin(f["legal_name"])): f = f | {"legal_name": tax_name, "account_holder": tax_name if f["account_holder"] == f["legal_name"] else f["account_holder"]}  # the vendor is being asked to correct the spelling
+    same = lambda k, x, y: account(x) == account(y) if k == "account_number" else canon(x) == canon(y)
     if b:
         for k in ("account_number", "bank_code"):
             lab = label(k, f)
             if not b[k]: out.append(check("bank_" + k, lab, "person", f"No {lab} could be read from the proof of account."))
-            elif f[k] and canon(b[k]) != canon(f[k]): out.append(check("bank_" + k, lab, "vendor", f"The form says {f[k]}, the proof of account says {b[k]}.", f"The {lab} you entered ({f[k]}) is not the one on your bank document ({b[k]}). Correct the entry or send the matching document.", [k], ["bank"]))
+            elif f[k] and not same(k, b[k], f[k]): out.append(check("bank_" + k, lab, "vendor", f"The form says {f[k]}, the proof of account says {b[k]}.", f"The {lab} you entered ({f[k]}) is not the one on your bank document ({b[k]}). Correct the entry or send the matching document.", [k], ["bank"]))
         if not out: out.append(check("bank_numbers", "Account details", "pass", "The account number and bank code match the proof of account."))
         if b["account_holder"] and f["account_holder"] and not matches(b["account_holder"], f["account_holder"]) and not (owns_account(b["account_holder"], f) and owns_account(f["account_holder"], f)):
             out.append(check("bank_holder", "Account holder on document", "vendor", f"The form says {f['account_holder']}, the proof of account says {b['account_holder']}.", f"You entered {f['account_holder']} as the account holder, but your bank document shows {b['account_holder']}. Correct the entry or send the matching document.", ["account_holder", "payee", "payee_reason"], ["bank"]))
+        if not b["account_holder"]: out.append(check("holder_missing", "Name on proof of account", "vendor", "The proof of account does not show whose account it is.", "Your bank document does not show the name of the account holder. Upload a cheque with your name printed on it, a bank letter, or the first page of a statement.", docs=["bank"]))
     else: out.append(check("bank_numbers", "Account details", "info", "Awaiting valid proof of account."))
-    holder = (b or {}).get("account_holder") or f["account_holder"]
+    if f["bank_country"] == "IN" and I.valid_ifsc(f["bank_code"]) and branch != {} and not bank_problem(f):
+        if branch: out.append(check("branch", "Bank branch", "pass", f"{squash(f['bank_code'])} is {banks.describe(branch)}." + (f" The vendor gave {f['bank_other']}, {f['bank_branch']} branch." if f["bank_name"] == "other" else "")))
+        else: out.append(check("branch", "Bank branch", "vendor", f"No bank branch in India has the IFSC {f['bank_code']}.", f"No bank branch has the IFSC {f['bank_code']}. Copy it again from your cheque book or passbook. If your bank recently changed its codes, use the new one.", ["bank_name", "bank_code"], ["bank"]))
+    holder = (b or {}).get("account_holder") or ("" if b else f["account_holder"])
     if holder and owns_account(holder, f):
         why = f" Accepted: a sole proprietor may be paid in their own name." if f["entity_type"] == "proprietor" and f["trade_name"] and matches(holder, f["legal_name"]) and same_name(holder, f["trade_name"]) == "no" else ""
         out.append(check("holder", "Account belongs to the vendor", "pass", f"The account is in the name of {holder}.{why}"))
@@ -214,26 +256,27 @@ def check_bank(f, ev):
         else: out.append(check("third_party", "Third-party payee", "person", f"Payment is directed to {holder}, declared as {PAYEE[f['payee']][0].lower() + PAYEE[f['payee']][1:]}. The letter, form and account agree. Confirmation by phone is required before approval.", condition=f"Pay {holder}, not {f['legal_name']}."))
     elif holder:
         said = f" Reason given: {f['payee_reason']}." if f["payee_reason"] else ""
-        close = same_name(holder, f["legal_name"]) == "kind"
-        out.append(check("holder", "Account belongs to the vendor", "person", f"The account is in the name of {holder}, but the vendor is {f['legal_name']} ({kind_name(f['entity_type'])}). " + ("The names are similar but refer to different legal entities." if close else "The account must be in the name of the business.") + said))
+        close, near = same_name(holder, f["legal_name"]) == "kind", nearly_owns(holder, f)
+        out.append(check("near_name" if near else "holder", "Account belongs to the vendor", "person", f"The account is in the name of {holder}, but the vendor is {f['legal_name']} ({kind_name(f['entity_type'])}). " + ("The names are similar but refer to different legal entities." if close else f"They differ by {difference(f['legal_name'], holder)}. It may be a spelling slip, or another business." if near else "The account must be in the name of the business.") + said))
     if f["bank_country"] != f["country"]:
         out.append(check("bank_country", "Country of the bank", "person", f"The vendor is in {I.COUNTRIES[f['country']][0]}, but the account is in {I.BANK_COUNTRIES[f['bank_country']]}. Reason given: {f['bank_country_reason'] or 'none'}."))
-    if f.get("_old") and canon(f["_old"]["account_number"]) == canon(f["account_number"]): out.append(check("same_account", "New account", "vendor", "The account provided is already on record.", "The account you provided is already on record. Enter the new account number.", ["account_number", "bank_code"], ["bank"]))
+    if f.get("_old") and account(f["_old"]["account_number"]) == account(f["account_number"]): out.append(check("same_account", "New account", "vendor", "The account provided is already on record.", "The account you provided is already on record. Enter the new account number.", ["account_number", "bank_code"], ["bank"]))
     return out
 
 
 # =====================================================================  CREDIBILITY
 def check_known(f, vendors, staff, earlier, kind="new", self_id=None):
-    out, num = [], canon(f["account_number"])
+    out, num = [], account(f["account_number"])
     phone = re.sub(r"\D", "", f["phone"])[-10:]
     for v in vendors:
         if v["vendor_id"] == self_id: continue
         same_tax, same_pan = f["tax_id"] and canon(v["tax_id"]) == canon(f["tax_id"]), f["pan"] and v["pan"] and canon(v["pan"]) == canon(f["pan"])
-        same_acct = num and canon(v["account_number"]) == num and canon(v["bank_code"]) == canon(f["bank_code"])
+        same_acct = num and account(v["account_number"]) == num and canon(v["bank_code"]) == canon(f["bank_code"])
         same_phone = len(phone) == 10 and re.sub(r"\D", "", v["phone"])[-10:] == phone
         if v["status"] == "blocked":
             links = [n for n, hit in (("tax number", same_tax), ("PAN", same_pan), ("bank account", same_acct)) if hit]
             if links: out.append(check("blocked", "Link to a blocked vendor", "reject", f"Uses the same {listed(links)} as {v['legal_name']} ({v['vendor_id']}). {v['note']}.", links=links))
+            elif who := next((p for p in people(f) if any(matches(p, o) for o in names_in(v.get("owners")))), None): out.append(check("blocked_owner", "Link to a blocked vendor", "person", f"{who} has the same name as an owner of {v['legal_name']} ({v['vendor_id']}), which is blocked. {v['note']}."))
             elif same_phone: out.append(check("blocked_phone", "Link to a blocked vendor", "person", f"Uses the same phone number as {v['legal_name']} ({v['vendor_id']}), which is blocked."))
         elif kind == "bank_change" and same_acct: out.append(check("shared_account", "Account used by another vendor", "person", f"This account already belongs to {v['legal_name']} ({v['vendor_id']}), a different business."))
         elif same_tax:
@@ -247,15 +290,20 @@ def check_known(f, vendors, staff, earlier, kind="new", self_id=None):
     return out + check_staff(f, staff, num, phone)
 
 
+def names_in(text): return [n.strip() for n in re.split(r"[,;\n]+", text or "") if n.strip()]
+def people(f): return list(dict.fromkeys(names_in(f["owners"]) + [n for n in (f["contact_name"], f["sign_name"], f["legal_name"] if f["entity_type"] == "proprietor" else "") if n]))
+
+
 def check_staff(f, staff, num, phone):
     """Family links are fine when declared. What matters is whether the declaration agrees with our own records."""
-    hit = next(((s, w) for s in staff for w, same in (("bank account", num and canon(s["account_number"]) == num), ("phone number", len(phone) == 10 and re.sub(r"\D", "", s["phone"])[-10:] == phone)) if same), None)
+    hit = next(((s, w) for s in staff for w, same in (("bank account", num and account(s["account_number"]) == num), ("phone number", len(phone) == 10 and re.sub(r"\D", "", s["phone"])[-10:] == phone)) if same), None)
     if f["staff_link"] == "yes":
         s = next((s for s in staff if matches(f["staff_name"], s["name"])), None)
         who = f"{f['staff_name']} ({s['role']})" if s else f["staff_name"]
         if hit and not matches(hit[0]["name"], f["staff_name"]): return [check("staff", "Employee relationship", "person", f"Declared: {f['staff_name']}. However, the {hit[1]} belongs to {hit[0]['name']} ({hit[0]['role']}), who was not declared.")]
         return [check("staff", "Employee relationship", "info", f"Declared: {who} is their {f['staff_relation'].lower() or 'relative'}." + ("" if s else " Name not found in staff records."), condition=f"{f['staff_name']} must not take part in orders, approvals or payments for this vendor.")]
     if hit: return [check("staff", "Employee relationship", "person", f"No relationship was declared, but staff records show the same {hit[1]} for {hit[0]['name']} ({hit[0]['role']}).")]
+    if s := next((s for s in staff for p in people(f) if matches(p, s["name"])), None): return [check("staff", "Employee relationship", "person", f"No relationship was declared, but {s['name']} on the application has the same name as an employee ({s['role']}).")]
     return [check("staff", "Employee relationship", "pass", f"No relationship declared, and none found in staff records.")]
 
 
@@ -272,13 +320,16 @@ def check_outside(f, x):
         if not b["name"]: out.append(check("bank_no_name", "Name at the bank", "person", say(b, "The account exists, but the bank did not return a name.")))
         elif owns_account(b["name"], f): out.append(check("bank_real_name", "Name at the bank", "pass", say(b, f"The bank has this account under {b['name']}.")))
         elif third_party(f) and matches(b["name"], f["account_holder"]): out.append(check("bank_real_name", "Name at the bank", "pass", say(b, f"The bank has this account under {b['name']}, the company they asked us to pay.")))
+        elif nearly_owns(b["name"], f): out.append(check("near_name", "Name at the bank", "person", say(b, f"The bank has this account under {b['name']}, and the vendor is {f['legal_name']}. They differ by {difference(f['legal_name'], b['name'])}. It may be a spelling slip, or another business.")))
         else: out.append(check("bank_real_name", "Name at the bank", "person", say(b, f"The bank has this account under {b['name']}, not {f['account_holder']}." + (" The proof of account shows the applicant's name. Possible misuse of company identity." if owns_account(f["account_holder"], f) else ""))))
     elif b["state"] == "invalid": out.append(check("bank_invalid", "Name at the bank", "vendor", say(b, f"The bank has no account {f['account_number']} at {f['bank_code']}."), f"Your bank does not recognise account {f['account_number']} with code {f['bank_code']}. Check both and send a fresh cancelled cheque or bank letter.", ["account_number", "bank_code"], ["bank"]))
     elif b["state"] == "bad_ifsc": out.append(check("bank_invalid", "Name at the bank", "vendor", say(b, f"The IFSC {f['bank_code']} does not exist."), f"The IFSC {f['bank_code']} does not exist. Correct it.", ["bank_code"], ["bank"]))
     elif b["state"] == "blocked": out.append(check("bank_blocked", "Name at the bank", "person", say(b, f"The bank will not accept payments to this account ({b['why'].replace('_', ' ').lower()}).")))
     if w["state"] == "hit": h = w["hits"][0]; out.append(check("sanctions", "Sanctions lists", "person", say(w, f"{h['name']} matches {h['listed']} on a sanctions list ({h['source']}).{' The entry: ' + h['about'] + '.' if h['about'] else ''} Identity details to be compared before any decision.")))
     elif w["state"] == "clear": out.append(check("sanctions", "Sanctions lists", "pass", say(w, f"No match for {listed(w['names'])}.")))
-    silent = [(n, s["why"]) for n, s in (("tax register", t), ("bank", b), ("sanctions list", w)) if s["state"] in ("down", "off")]
+    off = [n for n, s in (("tax register", t), ("bank account", b)) if s["state"] == "off"]
+    if off: out.append(check("outside_off", "Tax register and bank", "person", f"The {listed(off)} could not be checked automatically, because no verification service is connected. " + ("Both need" if len(off) > 1 else "It needs") + " to be confirmed by hand."))
+    silent = [(n, s["why"]) for n, s in (("tax register", t), ("bank", b), ("sanctions list", w)) if s["state"] == "down"]
     if silent: out.append(check("outside_down", "No answer", "person", f"No answer from the {listed('the ' + n if i else n for i, (n, _) in enumerate(silent))}: {silent[0][1]}. Verification is incomplete. Retry, or verify manually."))
     return out
 
@@ -294,9 +345,11 @@ WORRIES = {  # id: (headline, who settles it, what they do)
     "existing": ("Existing vendor", "Procurement", "Update the existing record instead."),
     "retry": ("Previously rejected", "Compliance", "Compare with the earlier submission."),
     "shared_account": ("Bank account belongs to another vendor", "Compliance", "Establish how the two businesses are connected."),
+    "blocked_owner": ("Shares an owner with a blocked vendor", "Compliance", "Compare the owner's PAN or date of birth with the blocked vendor's record."),
     "blocked_phone": ("Shares a phone with a blocked vendor", "Compliance", "Establish how the two businesses are connected."),
     "staff": ("Undeclared relationship with an employee", "Compliance", "Confirm the relationship with the employee and the vendor separately."),
     "holder": ("Bank account not in the vendor's name", "Compliance", "Request an account in the name of the business, or evidence for this one."),
+    "near_name": ("Account name differs slightly", "Procurement", "Ask for a bank letter confirming the exact name, or confirm it by phone using independently sourced details. Approve only if it is the same business."),
     "bank_real_name": ("Bank record shows a different account holder", "Compliance", "Do not pay this account. Contact the company using independently sourced details."),
     "bank_blocked": ("Account restricted by the bank", "Compliance", "Request a different account in the name of the business."),
     "bank_no_name": ("Account holder not confirmed by the bank", "Procurement", "Confirm the account holder by phone using independently sourced details."),
@@ -305,12 +358,12 @@ WORRIES = {  # id: (headline, who settles it, what they do)
     "bank_country": ("Bank account is in another country", "Compliance", "Assess the reason given and request evidence if needed."),
     "third_party": ("Payment to a third party", "Procurement", "Confirm the arrangement by phone using independently sourced details."),
     "traceable": ("A value could not be confirmed on the page", "Procurement", "Compare the document with the form."),
-    "identity": ("GSTIN and PAN belong to different businesses",), "wrong_document": ("Incorrect document",), "missing_document": ("Required document missing",), "unreadable": ("Document cannot be read",),
-    "expired": ("Document expired",), "complete": ("Required information missing",), "format": ("Invalid number format",), "entity": ("Type of business does not match the PAN",), "tax_number": ("Tax number does not match the document",),
+    "identity": ("GSTIN and PAN belong to different businesses",), "wrong_document": ("Incorrect document",), "holder_missing": ("Proof of account shows no name",), "branch": ("IFSC does not exist",), "missing_document": ("Required document missing",), "unreadable": ("Document cannot be read",),
+    "expired": ("Document expired",), "complete": ("Required information missing",), "format": ("Invalid or incomplete details",), "entity": ("Type of business does not match the PAN",), "tax_number": ("Tax number does not match the document",),
     "pan_number": ("PAN does not match the document",), "tax_name": ("Name does not match the tax registration",), "pan_name": ("Name does not match the PAN",), "bank_account_number": ("Account number does not match",),
     "bank_bank_code": ("Bank code does not match",), "bank_holder": ("Account holder does not match",), "payee_letter": ("Letter names a different company",), "bank_invalid": ("The bank does not recognise this account",),
     "same_account": ("Account has not changed",), "state": ("GSTIN and address are in different states",), "msme": ("MSME details do not match",), "paper_name": ("Document issued to another business",),
-    "rounds": ("Three unsuccessful submissions", "Procurement", ""), "outside_down": ("External verification unavailable", "Procurement", "Run the checks again, or verify manually."),
+    "rounds": ("Three unsuccessful submissions", "Procurement", ""), "outside_off": ("Manual verification required", "Procurement", "Look up the GSTIN on gst.gov.in, and confirm the account holder with the bank or a small test payment. Then approve."), "outside_down": ("External verification unavailable", "Procurement", "Run the checks again, or verify manually."),
     "no_gstin": ("Vendor has no GSTIN", "Procurement", "Confirm the exemption, then approve."), "security": ("Data protection measures required", "Procurement", "Agree the required measures, then approve."),
     "bank_change": ("Phone confirmation required", "Procurement", ""), "signoff": ("Manual sign-off required", "Procurement", ""),
 }
@@ -375,12 +428,12 @@ def matrix(f, ev, x=None, kind="new"):
     g, k = (x or {}).get("tax") or {}, (x or {}).get("bank") or {}
     def row(title, claim, cells, how=lambda a, b: canon(a) == canon(b)):
         rows.append({"label": title, "claim": claim or "", "cells": {c: {"value": v, "ok": bool(how(v, claim))} for c, v in cells.items() if v}})
-    name = lambda a, b: same_name(a, b) in ("exact", "near")
+    name = lambda a, b: matches(a, b)
     if kind == "new":
         row("Legal name", f["legal_name"], {"tax": t.get("legal_name"), "pan": p.get("legal_name"), "outside": g.get("legal_name")}, name)
         if f["no_tax_id"] != "yes": row(label("tax_id", f), f["tax_id"], {"tax": t.get("tax_id"), "outside": {"found": f["tax_id"], "missing": "Not found"}.get(g.get("state"))})
         if home(f): row("PAN", f["pan"], {"tax": I.pan_in(t["tax_id"]) if len(squash(t.get("tax_id"))) == 15 else None, "pan": p.get("pan")})
     row("Account holder", f["account_holder"], {"bank": b.get("account_holder"), "outside": k.get("name")}, lambda a, c: matches(a, c) or owns_account(a, f) and owns_account(c, f))
-    row(label("account_number", f), f["account_number"], {"bank": b.get("account_number"), "outside": {"valid": f["account_number"], "invalid": "Not found"}.get(k.get("state"))})
+    row(label("account_number", f), f["account_number"], {"bank": b.get("account_number"), "outside": {"valid": f["account_number"], "invalid": "Not found"}.get(k.get("state"))}, lambda a, c: account(a) == account(c))
     row(label("bank_code", f), f["bank_code"], {"bank": b.get("bank_code")})
     return rows

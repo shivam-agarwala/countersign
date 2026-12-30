@@ -12,16 +12,17 @@
  "bank_country": "IN",
  "legal_name": "Bhavna Solanki",
  "tax_id": "",
- "pan": "ZZZPS6421P",
- "address": "Unit 64, Industrial Estate",
+ "pan": "ZZZPS6434C",
+ "address": "Unit 77, Industrial Estate",
  "city": "Jaipur",
  "postcode": "302013",
  "contact_name": "Bhavna Solanki",
  "email": "accounts@solankistitchworks.example",
- "phone": "+91 141 5550 0421",
- "account_number": "6421005515577",
- "bank_code": "UTIB0000710",
+ "phone": "+91 141 555 0434",
+ "account_number": "6434005516058",
+ "bank_code": "ICIC0000004",
  "account_holder": "Bhavna Solanki",
  "sign_name": "Bhavna Solanki",
- "sign_role": "Owner"
+ "sign_role": "Owner",
+ "bank_name": "ICIC"
 }

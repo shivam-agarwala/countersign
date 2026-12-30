@@ -23,5 +23,7 @@
  "bank_code": "SBIN0007104",
  "account_holder": "Elverton Labels Pvt Ltd",
  "sign_name": "Nisha Verghese",
- "sign_role": "Director"
+ "sign_role": "Director",
+ "owners": "Nisha Verghese",
+ "bank_name": "SBIN"
 }

@@ -23,5 +23,7 @@
  "bank_code": "HDFC0001102",
  "account_holder": "Kestrelle Cartons Pvt Ltd",
  "sign_name": "Manav Gill",
- "sign_role": "Director"
+ "sign_role": "Director",
+ "owners": "Manav Gill",
+ "bank_name": "HDFC"
 }

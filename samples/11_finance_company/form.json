@@ -24,5 +24,7 @@
  "account_holder": "Harbourline Factors Ltd",
  "payee": "finance",
  "sign_name": "Omkar Patil",
- "sign_role": "Director"
+ "sign_role": "Director",
+ "owners": "Omkar Patil",
+ "bank_name": "UTIB"
 }

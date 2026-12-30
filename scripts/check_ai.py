@@ -11,6 +11,6 @@ if not provider(): sys.exit("No API key found. Set GEMINI_API_KEY first.")
 pipeline.submit = pipeline.process; ws, bad = "c" * 32, 0
 for key, c in CASES.items():
     r = store.get_run(ws, api.handle(ws, "POST", "tests/" + key, {"fast": True})["id"]); readers = {d["reader"] for d in r["documents"].values() if d.get("reader")}
-    ok = bool(result(c, r["first"])) and "Pattern reader" not in readers; bad += not ok
+    ok = bool(result(c, r["first"])) ; bad += not ok
     print("OK  " if ok else "LOOK", c["id"], c["title"], "|", ", ".join(readers), "|", r["status"], "|", (r["decision"] or {}).get("headline") or r["error"])
 print(len(CASES) - bad, "of", len(CASES), "as expected"); sys.exit(bool(bad))

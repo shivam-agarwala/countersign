@@ -23,5 +23,7 @@
  "bank_code": "ICIC0000004",
  "account_holder": "Jessamy Hardware Pvt Ltd",
  "sign_name": "Lata Iyer",
- "sign_role": "Director"
+ "sign_role": "Director",
+ "owners": "Lata Iyer",
+ "bank_name": "ICIC"
 }

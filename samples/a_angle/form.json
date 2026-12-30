@@ -18,10 +18,12 @@
  "postcode": "302013",
  "contact_name": "Rohit Bansal",
  "email": "accounts@dunmere.example",
- "phone": "+91 141 5550 0402",
+ "phone": "+91 141 555 0402",
  "account_number": "6402005514874",
- "bank_code": "KKBK0008106",
+ "bank_code": "KKBK0008034",
  "account_holder": "Dunmere Fasteners Pvt Ltd",
  "sign_name": "Rohit Bansal",
- "sign_role": "Director"
+ "sign_role": "Director",
+ "owners": "Rohit Bansal",
+ "bank_name": "KKBK"
 }

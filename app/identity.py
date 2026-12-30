@@ -4,7 +4,7 @@ GSTIN, 15 characters: state code (2) + PAN (10) + registration count (1) + Z + c
 PAN, 10 characters: the 4th letter is the kind of holder (C company, F firm or LLP, P person).
 So a GSTIN already contains facts that must agree with everything else the vendor sends.
 """
-import re
+import re, unicodedata
 from .util import squash
 
 STATES = {"01": "Jammu and Kashmir", "02": "Himachal Pradesh", "03": "Punjab", "04": "Chandigarh", "05": "Uttarakhand", "06": "Haryana", "07": "Delhi", "08": "Rajasthan",
@@ -82,6 +82,11 @@ _WORDS = {"PVT": "PRIVATE", "LTD": "LIMITED", "CO": "COMPANY", "AND": "", "THE":
 _KIND = {"PRIVATE", "LIMITED", "LLP", "INC", "LLC", "PLC", "GMBH", "BV", "SAS", "SA", "AG", "PTE", "PTY", "FZE", "FZCO", "FZ"}
 
 
-def name_words(s): return [w for w in (_WORDS.get(w, w) for w in re.sub(r"[^A-Z0-9 ]", " ", re.sub(r"(?i)\bM/S\b", "", str(s or "")).upper().replace(".", "").replace("&", " ")).split()) if w]
+def _plain(s):
+    """Accents dropped, other scripts kept, everything else turned into spaces."""
+    s = "".join(c for c in unicodedata.normalize("NFKD", str(s or "")) if not "\u0300" <= c <= "\u036f").upper()
+    return re.sub(r"[^A-Z0-9 \u0250-\uffff]", " ", re.sub(r"\bM/S\b\.?|\bMESSRS\b|^\s*M(?:R|RS|S|ISS)\.? (?=\S)", "", s).replace(".", "").replace("&", " "))
+def name_words(s): return [w for w in (_WORDS.get(w, w) for w in _plain(s).split()) if w]
+def has_latin(s): return bool(re.search(r"[A-Z].*[A-Z]", _plain(s)))
 def name_key(s): return " ".join(name_words(s))
 def core_name(s): return " ".join(w for w in name_words(s) if w not in _KIND)

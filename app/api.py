@@ -1,7 +1,7 @@
 """Every request, in one place and free of any web framework. main.py only turns HTTP into handle() calls."""
 import csv, io, json, re, secrets
 from datetime import datetime, timezone
-from . import external, identity, pipeline, questions as Q, rules, store, watchlist
+from . import banks, external, identity, pipeline, questions as Q, rules, store, watchlist
 from . import reader
 from .extract import extract, provider
 from .testpacks import CASES, GROUPS, result
@@ -64,8 +64,8 @@ def start(ws, form, files, **k):
 
 
 def connections():
-    return {"reader": {"on": bool(provider()), "name": {"gemini": "Gemini", "claude": "Claude"}.get(provider(), "Pattern reader")}, "india": {"on": external.configured(), "name": external.source_name(), "test": external.mode() == "sandbox"},
-            "sanctions": watchlist.info()}
+    return {"reader": {"on": bool(provider()), "name": {"gemini": "Gemini", "claude": "Claude"}.get(provider(), "Built-in reader")}, "india": {"on": external.configured(), "name": external.source_name(), "test": external.mode() == "sandbox"},
+            "sanctions": watchlist.info(), "branches": banks.COUNT, "storage": store.db.e.keeps}
 
 
 @route("GET", "health")
@@ -94,9 +94,17 @@ def plan(ws, b, files):
         if near and st not in near: warn["tax_id"] = f"This GSTIN is for {st}, but your address is in {' or '.join(near)}. Enter the GSTIN for the location you will supply from."
     elif "tax_id" in bad and Q.home(f) and identity.valid_pan(f["pan"]): bad["tax_id"] += " " + identity.gstin_slip(f["tax_id"], f["pan"])
     if Q.home(f) and (near := identity.pin_states(f["postcode"])): notes["postcode"] = " or ".join(near)
-    spec = lambda k, need: {"key": k, "need": need, "step": Q.FIELDS[k][0], "section": Q.SECTION[k], "label": Q.label(k, f), "help": Q.FIELDS[k][2], "example": Q.example(k, f), "choices": Q.FIELDS[k][3], "problem": bad.get(k), "warning": warn.get(k)}
+    if f["bank_country"] == "IN" and identity.valid_ifsc(f["bank_code"]) and "bank_code" not in bad:
+        if b_ := banks.branch(f["bank_code"]): notes["bank_code"] = banks.describe(b_)
+        else: warn["bank_code"] = "No bank branch has this IFSC. Please copy it again from your cheque book or passbook."
+    groups = lambda k: banks.GROUPS + [["Any other bank", [["other", banks.CHOICES["other"]]]]] if k == "bank_name" else None
+    spec = lambda k, need: {"key": k, "need": need, "step": Q.FIELDS[k][0], "section": Q.SECTION[k], "label": Q.label(k, f), "help": Q.FIELDS[k][2], "example": Q.example(k, f), "choices": Q.FIELDS[k][3], "groups": groups(k), "suggest": k == "bank_other" and f["bank_country"] == "IN", "problem": bad.get(k), "warning": warn.get(k)}
     return {"fields": [spec(k, n) for k, n in Q.fields(f, kind).items()], "documents": [{"slot": s, "need": n, "why": w, "label": Q.DOCS[s][0], "help": Q.DOCS[s][1]} for s, (n, w) in Q.documents(f, kind).items()],
             "notes": notes, "suggest_pan": suggest, "country": f["country"], "name": f["legal_name"]}
+
+
+@route("GET", "banks")
+def other_banks(ws, b, f): return {"names": banks.OTHER_NAMES}
 
 
 @route("GET", "invite")
@@ -131,10 +139,11 @@ def identify(ws, b, files):
     if not files: raise Refused(422, "No file received.")
     _tries["read" + ws] = _tries.get("read" + ws, 0) + 1
     if _tries["read" + ws] > 300: raise Refused(429, "Too many files. Please continue without the check.")
-    try: v, _, _ = extract(reader.read_document(next(iter(files.values()))[1], store.POLICY["max_pages"]))
+    try: papers = [p[1] for p in extract(reader.read_document(next(iter(files.values()))[1], store.POLICY["max_pages"]))]
     except reader.UnreadableDocument as e: return {"slot": None, "problem": str(e)}
+    v = papers[0]; also = [t for t in dict.fromkeys(p["doc_type"] for p in papers) if t in Q.DOCS]
     t = v["doc_type"]; old = next((c["detail"] for c in rules.check_dates({t: v}) if c["id"] == "expired"), None) if t in Q.DOCS else None
-    return {"slot": t if t in Q.DOCS else None, "label": Q.DOCS[t][0] if t in Q.DOCS else None, "problem": old and old.replace("Expired", "This document expired").replace("It expired", "This document expired")}
+    return {"also": also if len(also) > 1 else [], "slot": t if t in Q.DOCS else None, "label": Q.DOCS[t][0] if t in Q.DOCS else None, "problem": old and old.replace("Expired", "This document expired").replace("It expired", "This document expired")}
 
 
 # ---------------------------------------------------------------- the test suite
@@ -189,8 +198,9 @@ def inbox(ws, b, f): return {"runs": [brief(r) for r in store.list_runs(ws)], "r
 @route("GET", "submissions/{id}")
 def one(ws, b, f, id):
     r = find(ws, id)
-    return r | {"ref": r["id"][:6].upper(), "doc_names": {s: n[0] for s, n in Q.DOCS.items() if s in r["files"]}, "country_name": identity.COUNTRIES[r["form"]["country"]][0], "answers": [{"label": Q.label(k, r["form"]), "value": (c.get(v, v) if isinstance(c := Q.FIELDS[k][3], dict) else v)} for k in Q.fields(r["form"], r["kind"]) if (v := r["form"][k]) and not k.startswith("d_")],
-                "needs_call": bool({c["id"] for c in pipeline.open_checks(r, "person")} & pipeline.CALL_FIRST), "ask_account": bool({c["id"] for c in pipeline.open_checks(r, "person")} & pipeline.ACCOUNT), "can_recheck": r["status"] == "pending" and any(c["id"] == "outside_down" for c in pipeline.open_checks(r, "person")), "case": {k: CASES[r["sample"]][k] for k in ("id", "title", "about")} | {"ok": result(CASES[r["sample"]], r["first"])} if r["sample"] in CASES else None,
+    return r | {"readable": pipeline.readable(r), "labels": {k: Q.label(k, r["form"]) if k in Q.FIELDS else {"legal_name": "Name", "enterprise_type": "Enterprise type", "payee": "Company to be paid"}.get(k, k) for k in ("tax_id", "legal_name", "pan", "account_holder", "account_number", "bank_code", "udyam", "enterprise_type", "payee")},
+                "acceptable": [{"check": c["id"], "title": c["title"], "detail": c["detail"]} for c in pipeline.open_checks(r, "vendor") if c["id"] in pipeline.ACCEPTABLE] if r["status"] == "pending" else [], "ref": r["id"][:6].upper(), "doc_names": {s: n[0] for s, n in Q.DOCS.items() if s in r["files"]}, "country_name": identity.COUNTRIES[r["form"]["country"]][0], "answers": [{"label": Q.label(k, r["form"]), "value": (c.get(v, v) if isinstance(c := Q.FIELDS[k][3], dict) else v)} for k in Q.fields(r["form"], r["kind"]) if (v := r["form"][k]) and not k.startswith("d_")],
+                "needs_call": bool({c["id"] for c in pipeline.open_checks(r, "person")} & pipeline.CALL_FIRST), "ask_account": bool({c["id"] for c in pipeline.open_checks(r, "person")} & pipeline.ACCOUNT), "can_recheck": r["status"] == "failed" or r["status"] == "pending" and any(c["id"] == "outside_down" for c in pipeline.open_checks(r, "person")), "case": {k: CASES[r["sample"]][k] for k in ("id", "title", "about")} | {"ok": result(CASES[r["sample"]], r["first"])} if r["sample"] in CASES else None,
                 "has_reply": bool(r["sample"] and r["round"] == 1 and r["status"] == "pending" and r["decision"]["waiting_on"] == "vendor" and (store.SAMPLES / r["sample"] / "fix").exists())}
 
 
@@ -198,9 +208,8 @@ def one(ws, b, f, id):
 def page(ws, b, f, id, slot, n):
     r = find(ws, id)
     if slot not in r["files"] or not n.isdigit(): raise Refused(404, "No such page.")
-    p = pipeline.file_path(r, slot); p = p.with_name(f"{p.name}_{int(n)}.jpg")
-    if not p.exists(): raise Refused(404, "No such page.")
-    return Raw(p.read_bytes(), "image/jpeg")
+    if (im := pipeline.page_image(r, slot, int(n))) is None: raise Refused(404, "No such page.")
+    return Raw(im, "image/jpeg")
 
 
 @route("POST", "submissions/{id}/review")
@@ -213,12 +222,36 @@ def review(ws, b, f, id):
     except ValueError as e: raise Refused(422, str(e))
 
 
+def _reason(b):
+    r = " ".join(str(b.get("reason") or "").split())[:500]
+    if len(r) < 5: raise Refused(422, "Enter a reason. It is recorded in the audit trail.")
+    return r
+
+
+@route("POST", "submissions/{id}/read")
+def read_by_hand(ws, b, f, id):
+    """The reviewer types what an unusual or unclear document says."""
+    r = find(ws, id)
+    if r["status"] != "pending": raise Refused(409, "Only pending applications can be changed.")
+    try: pipeline.read_by_hand(r, str(b.get("slot")), b.get("values") if isinstance(b.get("values"), dict) else {}, _reason(b)); return {"id": id}
+    except ValueError as e: raise Refused(422, str(e))
+
+
+@route("POST", "submissions/{id}/accept")
+def accept(ws, b, f, id):
+    """The reviewer accepts a difference in place of the vendor correcting it."""
+    r = find(ws, id)
+    if r["status"] != "pending": raise Refused(409, "Only pending applications can be changed.")
+    try: pipeline.accept(r, str(b.get("check")), str(b.get("detail")), _reason(b)); return {"id": id}
+    except ValueError as e: raise Refused(422, str(e))
+
+
 @route("POST", "submissions/{id}/recheck")
 def recheck(ws, b, f, id):
     r = find(ws, id)
     if not one(ws, b, f, id)["can_recheck"]: raise Refused(409, "No checks are waiting to be repeated.")
     if r["outside_tries"] >= 6: raise Refused(429, "Retried 6 times. Please verify manually.")
-    pipeline.again(r, "External verification repeated"); return {"id": id}
+    pipeline.again(r, "All checks repeated" if r["status"] == "failed" else "External verification repeated"); return {"id": id}
 
 
 @route("GET", "vendors")
@@ -250,7 +283,7 @@ def track(ws, b, files, token):
     keys = list(dict.fromkeys(k for a in asks for k in a["fields"])); slots = list(dict.fromkeys(k for a in asks for k in a["docs"]))
     state = "checking" if r["status"] in ("queued", "running") else "asked" if asks else "approved" if r["status"] == "approved" else "review" if r["status"] in ("pending", "failed") else "again" if d.get("lead") in ("no_identity", "tax_status", "register_status") and not r["review"] else "declined"
     return {"state": state, "kind": r["kind"], "buyer": store.POLICY["buyer_name"], "name": f["legal_name"], "contact": f["contact_name"].split(" ")[0], "sent": r["created"], "updated": r["updated"], "round": r["round"], "asks": [a["text"] for a in asks],
-            "fields": [{"key": k, "label": Q.label(k, f), "help": Q.FIELDS[k][2], "example": Q.example(k, f), "choices": Q.FIELDS[k][3], "value": f[k], "need": "must"} for k in keys], "documents": [{"slot": s, "label": Q.DOCS[s][0], "help": Q.DOCS[s][1], "need": "must", "why": ""} for s in slots],
+            "fields": [{"key": k, "label": Q.label(k, f), "help": Q.FIELDS[k][2], "example": Q.example(k, f), "groups": banks.GROUPS + [["Any other bank", [["other", banks.CHOICES["other"]]]]] if k == "bank_name" else None, "choices": Q.FIELDS[k][3], "value": f[k], "need": "must"} for k in keys], "documents": [{"slot": s, "label": Q.DOCS[s][0], "help": Q.DOCS[s][1], "need": "must", "why": ""} for s in slots],
             "message": (d.get("message") or {}).get("body", "").split("\n\n")[1:-1] if state == "again" else [], "account": f["account_number"][-4:] if state == "approved" else "", "apply": invite(r["ws"], {}, {})["token"], "ref": r["id"][:6].upper(), "contact_email": store.POLICY["contact_email"], "review_days": store.POLICY["review_days"]}
 
 
@@ -281,6 +314,7 @@ def try_it(ws, b, f, what):
         if a[:2].upper() not in identity.EU: raise Refused(422, "Enter a VAT number starting with DE, FR, NL or IE.")
         return external.lookup_vies(a)
     if what == "sanctions": return watchlist.screen([a], False)
+    if what == "ifsc": x = banks.branch(a); return {"state": "found", "name": x["bank"], "address": ", ".join(filter(None, [x["branch"], x["city"]])), "code": x["code"]} if x else {"state": "bad_ifsc"}
     if not external.configured(): raise Refused(409, "This service is not connected.")
     if external.mode() != "sandbox": raise Refused(403, "Manual lookups are disabled in production mode.")
     if what == "gstin": return external.lookup_gst(a)

@@ -26,5 +26,7 @@
  "payee": "other",
  "payee_reason": "The director collects payments for now",
  "sign_name": "Arjun Mehra",
- "sign_role": "Director"
+ "sign_role": "Director",
+ "owners": "Arjun Mehra",
+ "bank_name": "ICIC"
 }

@@ -20,8 +20,10 @@
  "email": "billing@halden.example",
  "phone": "+91 80 5550 0255",
  "account_number": "4312007799",
- "bank_code": "KKBK0008106",
+ "bank_code": "KKBK0008034",
  "account_holder": "Halden Office Supplies Pvt Ltd",
  "sign_name": "Divya Rao",
- "sign_role": "Director"
+ "sign_role": "Director",
+ "owners": "Divya Rao",
+ "bank_name": "KKBK"
 }
