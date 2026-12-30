@@ -47,7 +47,7 @@ def new_run(ws, form, files, sample=None, vendor=None, via="form", fast=False, r
     run = {"id": uuid.uuid4().hex[:12], "ws": ws, "token": secrets.token_urlsafe(18), "kind": kind, "created": time.time(), "updated": time.time(), "status": "queued", "error": None, "sample": sample, "round": 1, "allowance": 0, "rounds": [],
            "form": f, "files": {}, "outside_tries": 0, "review": None, "vendor_id": vendor["vendor_id"] if vendor else None, "log": [], "fast": fast, "replies": list(replies), "first": None, "readings": {}, "accepted": [], "asked_names": [], "restarts": 0} | _fresh(kind)
     attach(run, files); note(run, (f"{vendor['legal_name']} requested a change of bank account" if vendor else f"Application received from {f['legal_name'] or 'an unnamed vendor'}" + (" by email" if via == "email" else "")) + f", with {len(files)} document{'' if len(files) == 1 else 's'}")
-    store.save_run(run); submit(run); return run
+    store.save_run(run); store.index_ref(run); submit(run); return run
 
 
 def _fresh(kind): return {"error": None, "stages": _stages(kind), "documents": {}, "matrix": [], "outside": None, "reader": None, "decision": None, "asked": None}
@@ -58,7 +58,7 @@ def attach(run, files):
         run["files"][slot] = {"name": name, "round": run["round"], "sha": store.put_file(content)}
 
 
-def again(run, why): run |= _fresh(run["kind"]) | {"status": "queued", "updated": time.time()}; note(run, why); store.save_run(run); submit(run); return run
+def again(run, why): run |= _fresh(run["kind"]) | {"status": "queued", "updated": time.time()}; note(run, why); store.save_run(run); store.index_ref(run); submit(run); return run
 
 
 def correct(run, form, files):

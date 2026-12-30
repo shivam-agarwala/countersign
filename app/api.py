@@ -1,5 +1,9 @@
-"""Every request, in one place and free of any web framework. main.py only turns HTTP into handle() calls."""
-import csv, io, json, re, secrets
+"""Every request, in one place and free of any web framework. main.py only turns HTTP into handle() calls.
+
+There are two sides. "portal" is what a vendor can ask for: the form, and their own application through its private link.
+"team" is everything else. A request belongs to the team unless it is marked for the portal, so nothing internal can reach
+a vendor by accident."""
+import csv, io, json, re, secrets, time
 from datetime import datetime, timezone
 from . import banks, external, identity, pipeline, questions as Q, rules, store, watchlist
 from . import reader
@@ -18,20 +22,20 @@ class Raw:
     def __init__(self, body, media, name=None): self.body, self.media, self.name = body, media, name
 
 
-def route(method, pattern):
-    def add(fn): ROUTES.append((method, re.compile("^" + re.sub(r"\{(\w+)\}", r"(?P<\1>[^/]+)", pattern) + "$"), fn)); return fn
+def route(method, pattern, side="team"):
+    def add(fn): ROUTES.append((method, re.compile("^" + re.sub(r"\{(\w+)\}", r"(?P<\1>[^/]+)", pattern) + "$"), fn, side)); return fn
     return add
 
 
-def handle(ws, method, path, body=None, files=None):
-    """body: dict. files: {slot: (name, bytes)}. Returns something JSON can hold, or a Raw."""
+def handle(ws, method, path, body=None, files=None, side=None):
+    """body: dict. files: {slot: (name, bytes)}. side: who is asking, None for our own scripts. Returns something JSON can hold, or a Raw."""
     body, files = body if isinstance(body, dict) else {}, {k: v for k, v in (files or {}).items() if k in Q.DOCS and v[1]}
     for name, content in files.values():
         if len(content) > MAX_BYTES: raise Refused(413, f"{name} is larger than 10 MB.")
     files = {k: (n, as_pdf(n, c)) for k, (n, c) in files.items()}
     store.ensure_workspace(ws)
-    for m, pat, fn in ROUTES:
-        if m == method and (hit := pat.match(path)): return fn(ws, body, files, **hit.groupdict())
+    for m, pat, fn, whose in ROUTES:
+        if m == method and side in (None, whose) and (hit := pat.match(path)): return fn(ws, body, files, **hit.groupdict())
     raise Refused(404, "There is nothing here.")
 
 
@@ -68,11 +72,7 @@ def connections():
             "sanctions": watchlist.info(), "branches": banks.COUNT, "storage": store.db.e.keeps}
 
 
-@route("GET", "health")
-def health(ws, b, f): return {"ok": True}
-
-
-@route("GET", "policy")
+@route("GET", "policy", "portal")
 def policy(ws, b, f):
     """The vendor policy. The document list comes from the same place as the checks, so what we publish is what we enforce."""
     p = store.POLICY
@@ -80,12 +80,12 @@ def policy(ws, b, f):
 
 
 # ---------------------------------------------------------------- the form
-@route("POST", "plan")
+@route("POST", "plan", "portal")
 def plan(ws, b, files):
     """Given the answers so far: which questions and documents apply to this vendor, what is wrong, and what we already
     worked out ourselves. The form redraws from this, so the vendor never sees a question that is not for them."""
     f = pipeline.clean_form(b.get("form") or {}); kind = "bank_change" if b.get("kind") == "bank_change" else "new"
-    if kind == "bank_change" and b.get("vendor") and (v := store.get_vendor(ws, b["vendor"])): f |= {k: v[k] for k in ("legal_name", "trade_name", "entity_type", "country")}
+    if kind == "bank_change" and b.get("change"): v = by_change_link(str(b["change"]))[1]; f |= {k: v[k] for k in ("legal_name", "trade_name", "entity_type", "country")}
     bad, warn, notes, suggest = rules.format_problems(f), {}, {}, None  # bad stops the vendor there and then. warn lets them carry on, in case they are right.
     if f["tax_id"] and "tax_id" not in bad and Q.home(f):
         st, inside, near = identity.state_of(f["tax_id"]), identity.pan_in(f["tax_id"]), identity.pin_states(f["postcode"]); notes["tax_id"] = f"Registered in {st}"; suggest = inside if inside != f["pan"] else None
@@ -103,7 +103,7 @@ def plan(ws, b, files):
             "notes": notes, "suggest_pan": suggest, "country": f["country"], "name": f["legal_name"]}
 
 
-@route("GET", "banks")
+@route("GET", "banks", "portal")
 def other_banks(ws, b, f): return {"names": banks.OTHER_NAMES}
 
 
@@ -115,13 +115,31 @@ def invite(ws, b, f):
     return {"token": w["invite"]}
 
 
-@route("GET", "invite/{token}")
+@route("GET", "home", "portal")
+def home(ws, b, f):
+    """The first page of the vendor portal."""
+    p = store.POLICY; docs = Q.documents(pipeline.clean_form({"country": "IN", "entity_type": "company"}))
+    return {"buyer": p["buyer_name"], "contact": p["contact_email"], "review_days": p["review_days"], "apply": invite(ws, b, f)["token"], "steps": list(Q.STEPS.values()), "documents": [{"label": Q.DOCS[s][0], "help": Q.DOCS[s][1]} for s, (need, _) in docs.items() if need == "must"]}
+
+
+@route("POST", "lookup", "portal")
+def lookup(ws, b, f):
+    """For a vendor who has lost the link. The reference alone is not enough, and guessing against one address is cut off."""
+    ref, email = re.sub(r"[^0-9a-f]", "", str(b.get("ref") or "").lower())[:6], str(b.get("email") or "").strip().lower()[:200]
+    if len(ref) != 6 or "@" not in email: raise Refused(422, "Enter the six-character reference and the email address used in the application.")
+    key = f"lookup {email} {int(time.time() // 3600)}"
+    if _tries.get(key, 0) >= 10: raise Refused(429, "Too many attempts. Please try again in an hour.")
+    if (t := store.find_ref(ws, ref, email)): return {"token": t}
+    _tries[key] = _tries.get(key, 0) + 1; raise Refused(404, "No application matches this reference and email address.")
+
+
+@route("GET", "invite/{token}", "portal")
 def invited(ws, b, f, token):
     if not store.db.get("invite", "", token): raise Refused(404, "This invitation is no longer valid. Please request a new link.")
     return {"buyer": store.POLICY["buyer_name"], "steps": Q.STEPS, "contact": store.POLICY["contact_email"]}
 
 
-@route("POST", "submissions")
+@route("POST", "submissions", "portal")
 def submit(ws, b, files):
     if b.get("invite"):
         if not (i := store.db.get("invite", "", str(b["invite"]))): raise Refused(404, "This invitation is no longer valid. Please request a new link.")
@@ -133,7 +151,7 @@ def submit(ws, b, files):
     return start(ws, b.get("form") or {}, files, sample=key)
 
 
-@route("POST", "identify")
+@route("POST", "identify", "portal")
 def identify(ws, b, files):
     """Recognises a document the moment it is attached, so a wrong or illegible file is noticed before the form is sent."""
     if not files: raise Refused(422, "No file received.")
@@ -152,7 +170,7 @@ def test_suite(ws, b, f):
     last = {}
     for r in reversed(store.list_runs(ws)):
         if r["sample"]: last[r["sample"]] = r
-    show = lambda c, r: {"id": r["id"], "running": r["status"] in ("queued", "running"), "ok": result(c, r["first"]), "status": (r["first"] or {}).get("status"), "waiting": (r["first"] or {}).get("waiting"), "headline": (r["decision"] or {}).get("headline")}
+    show = lambda c, r: {"id": r["id"], "token": r["token"], "running": r["status"] in ("queued", "running"), "ok": result(c, r["first"]), "status": (r["first"] or {}).get("status"), "waiting": (r["first"] or {}).get("waiting"), "headline": (r["decision"] or {}).get("headline")}
     return {"groups": [{"key": k, "title": t} for k, (_, t) in GROUPS.items()], "cases": [{k: c[k] for k in ("key", "id", "group", "title", "about", "status", "waiting")} | {"form": not c["vendor"], "last": show(c, last[k]) if k in last else None} for k, c in CASES.items()]}
 
 
@@ -198,7 +216,7 @@ def inbox(ws, b, f): return {"runs": [brief(r) for r in store.list_runs(ws)], "r
 @route("GET", "submissions/{id}")
 def one(ws, b, f, id):
     r = find(ws, id)
-    return r | {"readable": pipeline.readable(r), "labels": {k: Q.label(k, r["form"]) if k in Q.FIELDS else {"legal_name": "Name", "enterprise_type": "Enterprise type", "payee": "Company to be paid"}.get(k, k) for k in ("tax_id", "legal_name", "pan", "account_holder", "account_number", "bank_code", "udyam", "enterprise_type", "payee")},
+    return r | {"vendor_sees": vendor_state(r), "readable": pipeline.readable(r), "labels": {k: Q.label(k, r["form"]) if k in Q.FIELDS else {"legal_name": "Name", "enterprise_type": "Enterprise type", "payee": "Company to be paid"}.get(k, k) for k in ("tax_id", "legal_name", "pan", "account_holder", "account_number", "bank_code", "udyam", "enterprise_type", "payee")},
                 "acceptable": [{"check": c["id"], "title": c["title"], "detail": c["detail"]} for c in pipeline.open_checks(r, "vendor") if c["id"] in pipeline.ACCEPTABLE] if r["status"] == "pending" else [], "ref": r["id"][:6].upper(), "doc_names": {s: n[0] for s, n in Q.DOCS.items() if s in r["files"]}, "country_name": identity.COUNTRIES[r["form"]["country"]][0], "answers": [{"label": Q.label(k, r["form"]), "value": (c.get(v, v) if isinstance(c := Q.FIELDS[k][3], dict) else v)} for k in Q.fields(r["form"], r["kind"]) if (v := r["form"][k]) and not k.startswith("d_")],
                 "needs_call": bool({c["id"] for c in pipeline.open_checks(r, "person")} & pipeline.CALL_FIRST), "ask_account": bool({c["id"] for c in pipeline.open_checks(r, "person")} & pipeline.ACCOUNT), "can_recheck": r["status"] == "failed" or r["status"] == "pending" and any(c["id"] == "outside_down" for c in pipeline.open_checks(r, "person")), "case": {k: CASES[r["sample"]][k] for k in ("id", "title", "about")} | {"ok": result(CASES[r["sample"]], r["first"])} if r["sample"] in CASES else None,
                 "has_reply": bool(r["sample"] and r["round"] == 1 and r["status"] == "pending" and r["decision"]["waiting_on"] == "vendor" and (store.SAMPLES / r["sample"] / "fix").exists())}
@@ -264,11 +282,13 @@ def vendor(ws, b, f, id):
     return v
 
 
-@route("POST", "vendors/{id}/bank")
-def bank_change(ws, b, files, id):
-    v = vendor(ws, b, files, id)
+@route("GET", "vendors/{id}/link")
+def change_link(ws, b, f, id):
+    """A private link for one vendor to request a change of bank account. Vendor numbers are easy to guess, links are not."""
+    v = vendor(ws, b, f, id)
     if v["status"] != "approved": raise Refused(409, "Only active vendors can change their bank account.")
-    return start(ws, b.get("form") or {}, files, vendor=v)
+    if not v.get("link"): v["link"] = secrets.token_urlsafe(18); store.db.put("vendor", ws, id, v); store.db.put("change", "", v["link"], {"ws": ws, "id": id})
+    return {"token": v["link"]}
 
 
 # ---------------------------------------------------------------- the vendor's own page. The link is the key, and it never shows our internal notes.
@@ -277,14 +297,38 @@ def by_link(token):
     return r
 
 
-@route("GET", "track/{token}")
+def by_change_link(token):
+    k = store.db.get("change", "", token); v = store.get_vendor(k["ws"], k["id"]) if k else None
+    if not v or v.get("link") != token or v["status"] != "approved": raise Refused(404, "This link is no longer valid. Please request a new one.")
+    return k["ws"], v
+
+
+@route("GET", "change/{token}", "portal")
+def change(ws, b, f, token):
+    v = by_change_link(token)[1]; return {k: v[k] for k in ("legal_name", "vendor_id", "country")} | {"account": v["account_number"][-4:], "phone": v["phone"][-4:], "buyer": store.POLICY["buyer_name"], "contact": store.POLICY["contact_email"]}
+
+
+@route("POST", "change/{token}", "portal")
+def bank_change(ws, b, files, token): ws, v = by_change_link(token); return start(ws, b.get("form") or {}, files, vendor=v)
+
+
+def vendor_state(r):
+    """What the vendor is told. Coarser than what we know: a refusal or a review never says why."""
+    d = r["decision"] or {}
+    if r["status"] in ("queued", "running"): return "checking"
+    if r["status"] == "pending" and d.get("waiting_on") == "vendor" and d.get("asks"): return "asked"
+    if r["status"] == "approved": return "approved"
+    if r["status"] in ("pending", "failed"): return "review"
+    return "again" if d.get("lead") in ("no_identity", "tax_status", "register_status") and not r["review"] else "declined"
+
+
+@route("GET", "track/{token}", "portal")
 def track(ws, b, files, token):
-    r = by_link(token); d, f = r["decision"] or {}, r["form"]; asks = d.get("asks", []) if r["status"] == "pending" and d.get("waiting_on") == "vendor" else []
+    r = by_link(token); d, f, state = r["decision"] or {}, r["form"], vendor_state(r); asks = d["asks"] if state == "asked" else []
     keys = list(dict.fromkeys(k for a in asks for k in a["fields"])); slots = list(dict.fromkeys(k for a in asks for k in a["docs"]))
-    state = "checking" if r["status"] in ("queued", "running") else "asked" if asks else "approved" if r["status"] == "approved" else "review" if r["status"] in ("pending", "failed") else "again" if d.get("lead") in ("no_identity", "tax_status", "register_status") and not r["review"] else "declined"
     return {"state": state, "kind": r["kind"], "buyer": store.POLICY["buyer_name"], "name": f["legal_name"], "contact": f["contact_name"].split(" ")[0], "sent": r["created"], "updated": r["updated"], "round": r["round"], "asks": [a["text"] for a in asks],
             "fields": [{"key": k, "label": Q.label(k, f), "help": Q.FIELDS[k][2], "example": Q.example(k, f), "groups": banks.GROUPS + [["Any other bank", [["other", banks.CHOICES["other"]]]]] if k == "bank_name" else None, "choices": Q.FIELDS[k][3], "value": f[k], "need": "must"} for k in keys], "documents": [{"slot": s, "label": Q.DOCS[s][0], "help": Q.DOCS[s][1], "need": "must", "why": ""} for s in slots],
-            "message": (d.get("message") or {}).get("body", "").split("\n\n")[1:-1] if state == "again" else [], "account": f["account_number"][-4:] if state == "approved" else "", "apply": invite(r["ws"], {}, {})["token"], "ref": r["id"][:6].upper(), "contact_email": store.POLICY["contact_email"], "review_days": store.POLICY["review_days"]}
+            "message": (d.get("message") or {}).get("body", "").split("\n\n")[1:-1] if state == "again" else [], "account": f["account_number"][-4:] if state == "approved" else "", "apply": invite(r["ws"], {}, {})["token"], "change": change_link(r["ws"], {}, {}, r["vendor_id"])["token"] if state == "approved" and r["kind"] == "new" and store.get_vendor(r["ws"], r["vendor_id"]) else None, "ref": r["id"][:6].upper(), "contact_email": store.POLICY["contact_email"], "review_days": store.POLICY["review_days"]}
 
 
 def _correct(token, form, files):
@@ -294,7 +338,7 @@ def _correct(token, form, files):
     except ValueError as e: raise Refused(422, str(e))
 
 
-@route("POST", "track/{token}")
+@route("POST", "track/{token}", "portal")
 def answer(ws, b, files, token): return _correct(token, b.get("form") or {}, files)
 
 

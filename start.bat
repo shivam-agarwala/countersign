@@ -5,6 +5,7 @@ where py >nul 2>nul || (echo Install Python 3.12 or later from python.org first.
 where tesseract >nul 2>nul || echo Note: Tesseract is missing from PATH, so scans and photos cannot be read. Get it with: winget install UB-Mannheim.TesseractOCR
 if not exist .venv (echo First start: setting up, about a minute. & py -3 -m venv .venv || (pause & exit /b 1))
 .venv\Scripts\python -m pip install -q -r requirements.txt || (pause & exit /b 1)
-echo Open http://localhost:8000   (press Ctrl+C to stop)
+echo Vendor portal:  http://localhost:8000
+echo Team dashboard: http://localhost:8000/team   (press Ctrl+C to stop)
 .venv\Scripts\python -m uvicorn app.main:app --port 8000 --log-level warning
 pause

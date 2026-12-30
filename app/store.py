@@ -113,6 +113,10 @@ def reset(ws):
 
 def save_run(r): db.put("run", r["ws"], r["id"], r); db.put("token", "", r["token"], {"ws": r["ws"], "id": r["id"]})
 def get_run(ws, id): return db.get("run", ws, id)
+def index_ref(r): db.put("ref", "", f"{r['id'][:6]} {r['form']['email'].strip().lower()}", {"token": r["token"]})  # so a vendor can find an application by reference and email
+def find_ref(ws, ref, email):
+    if (k := db.get("ref", "", f"{ref} {email}")) and by_token(k["token"]): return k["token"]
+    return next((r["token"] for r in list_runs(ws) if r["id"][:6] == ref and r["form"]["email"].strip().lower() == email), None)
 def by_token(t): k = db.get("token", "", t); return get_run(k["ws"], k["id"]) if k else None
 def list_runs(ws): return sorted(db.all("run", ws), key=lambda r: -r["created"])
 def vendors(ws): return sorted(db.all("vendor", ws), key=lambda v: int(v["vendor_id"][2:]))
