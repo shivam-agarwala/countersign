@@ -6,8 +6,8 @@ Neither one decides anything: there is no decision field to fill in, so text hid
 vendor" has nowhere to go.
 Each value is then traced back to the page (locate). A value that is not on the page is not used as evidence.
 """
-import base64, hashlib, json, os, re
-from . import reader
+import base64, hashlib, json, os, re, time
+from . import reader, store
 from .identity import name_words
 from .questions import DOCS
 from .names import matches
@@ -35,17 +35,22 @@ def _b64(doc): return [base64.b64encode(reader.page_image(doc.source, p, doc.sca
 
 
 FAST, STRONG = "gemini-3.5-flash-lite", "gemini-3.6-flash"
-def _call_gemini(doc, models=None):
-    """Copying values off a page needs no reasoning, so the fast model goes first with thinking turned down. The larger one is the reserve."""
+def _call_gemini(doc, tries=None):
+    """Copying values off a page needs no reasoning, so the fast model goes first with thinking turned down. It normally
+    answers in about two seconds, and now and then not at all, so a slow call is dropped early and made again."""
     parts = [{"text": PROMPT + "\n\nText found on the document:\n" + doc.text}] + [{"inline_data": {"mime_type": "image/jpeg", "data": i}} for i in _b64(doc)]
-    err = None; quick = {"responseMimeType": "application/json", "thinkingConfig": {"thinkingLevel": "minimal"}}
-    for m, conf in [(m, c) for m in models or dict.fromkeys([os.getenv("GEMINI_MODEL", FAST), STRONG]) for c in (quick, {"responseMimeType": "application/json"})]:
-        if conf is not quick and getattr(getattr(err, "response", None), "status_code", None) != 400: continue  # only worth repeating if this model refused the setting
-        try:
-            r = httpx.post(f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent", headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"]}, timeout=20, json={"contents": [{"parts": parts}], "generationConfig": conf})
-            r.raise_for_status()
-            return m, "".join(p.get("text", "") for p in r.json()["candidates"][0]["content"]["parts"] if not p.get("thought"))
-        except (httpx.HTTPError, KeyError, IndexError) as e: err = e
+    first, err, plain = os.getenv("GEMINI_MODEL", FAST), None, set()
+    for m, limit in tries or [(first, 8), (first, 8), (STRONG, 15), (first, 12)]:
+        for conf in ({"thinkingConfig": {"thinkingLevel": "minimal"}}, {}):
+            if conf and m in plain: continue
+            try:
+                r = httpx.post(f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent", headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"]}, timeout=limit, json={"contents": [{"parts": parts}], "generationConfig": {"responseMimeType": "application/json"} | conf})
+                r.raise_for_status(); txt = "".join(p.get("text", "") for p in r.json()["candidates"][0]["content"]["parts"] if not p.get("thought")); json.loads(txt[txt.index("{"):txt.rindex("}") + 1]); return m, txt
+            except (httpx.HTTPError, KeyError, IndexError, ValueError) as e:
+                err = e; code = getattr(getattr(e, "response", None), "status_code", None)
+                if code == 400 and conf: plain.add(m); continue  # this model does not take the setting: once more without it
+                if code in (429, 503): time.sleep(1)
+                break
     raise err
 
 
@@ -158,20 +163,27 @@ def _sure(v, doc, form=None):
     return v["doc_type"] != "other" and all(v[k] for k in need) and (doc.method == "text" or not form or all(_agrees(k, v[k], form) for k in need))
 
 
-_seen = {}  # what the AI said about a page, so a file is never paid for twice
+_seen = {}  # what the AI said about a page, so the same file is never sent twice. Also kept in storage, for after a restart
+def _remember(key, got=None):
+    id = hashlib.sha256(repr((key, PROMPT)).encode()).hexdigest()
+    if got: _seen[key] = got; store.db.put("reading", "", id, {"values": got[0], "model": got[1]})
+    elif key not in _seen and (r := store.db.get("reading", "", id)): _seen[key] = r["values"], r["model"], None
+    return _seen.get(key)
+
+
 def _one(doc, form):
     """Returns (values, reader name, note) for one paper."""
     v, p = _clean(_built_in(doc)), provider()
     if _sure(v, doc, form) or not p: return v, "Built-in reader", None
     key = (hashlib.sha256(doc.source).hexdigest(), tuple(doc.numbers), p)
-    if key in _seen: return _seen[key]
+    if known := _remember(key): return known
     try:
         parse = lambda txt: _clean(json.loads(txt[txt.index("{"):txt.rindex("}") + 1])); model, txt = {"gemini": _call_gemini, "claude": _call_claude}[p](doc); got = parse(txt)
         if p == "gemini" and model != STRONG and form and not (got["doc_type"] != "other" and all(got[k] and _agrees(k, got[k], form) for k in NEEDS.get(got["doc_type"], ["legal_name"]))):
-            try: model, txt = _call_gemini(doc, [STRONG]); got = parse(txt)  # the reading and the form disagree: the stronger model reads the page afresh, without being told what the form says
+            try: model, txt = _call_gemini(doc, [(STRONG, 15)]); got = parse(txt)  # the reading and the form disagree: the stronger model reads the page afresh, without being told what the form says
             except Exception: pass
         if len(_seen) > 200: _seen.clear()
-        _seen[key] = got, model, None; return _seen[key]
+        return _remember(key, (got, model, None))
     except Exception as e:
         code = getattr(getattr(e, "response", None), "status_code", None)
         return v, "Built-in reader", f"The AI reader was unavailable ({'HTTP ' + str(code) if code else type(e).__name__}), so the built-in reader was used."
