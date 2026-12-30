@@ -235,9 +235,9 @@ def more_cases():
     v = firm("Netherby Beverages Pvt Ltd", "Netherby", "Alka Trivedi", "Ahmedabad", supply="food"); v["account_number"] = "64330055771908"
     case("d_many", v, {"licence": cert("licence", v["legal_name"], ("Valid until", "31 March 2026"))}, form={"phone": "", "account_number": swap(v["account_number"])}, fix={"form": {"phone": v["phone"], "account_number": v["account_number"]}, "files": {"licence": cert("licence", v["legal_name"], ("Valid until", "31 March 2030"))}})
 
-    v = firm("Nuthurst Cables Pvt Ltd", "Nuthurst", "Rajat Dutta", "Pune"); case("d_pan_spelling", v, {"pan": lambda p, v=v: pan_card(p, v, "Nuthurst Cabels Pvt Ltd")})
-    v = firm("Odiham Printers Pvt Ltd", "Odiham", "Swati Lele", "Mumbai"); o = v | {"account_holder": "Odihan Printers Pvt Ltd"}; case("d_bank_spelling", v, {"bank": lambda p, o=o: leaf(p, o)}, bank_name="Odihan Printers Pvt Ltd")
-    v = firm("Petworth Logistics North Pvt Ltd", "Petworth", "Bharat Khurana", "New Delhi"); case("d_north_south", v, bank_name="Petworth Logistics South Pvt Ltd")
+    v = firm("Nuthurst Cables Pvt Ltd", "Nuthurst", "Rajat Dutta", "Pune"); case("d_pan_spelling", v, {"pan": lambda p, v=v: pan_card(p, v, "Nuthurst Cabels Pvt Ltd")}, fix={"files": {"pan": lambda p, v=v: pan_card(p, v)}})
+    v = firm("Odiham Printers Pvt Ltd", "Odiham", "Swati Lele", "Mumbai"); o = v | {"account_holder": "Odihan Printers Pvt Ltd"}; case("d_bank_spelling", v, {"bank": lambda p, o=o: leaf(p, o)}, fix={"files": {"bank": lambda p, v=v: bank_letter(p, v)}})
+    v = firm("Petworth Logistics North Pvt Ltd", "Petworth", "Bharat Khurana", "New Delhi"); case("d_north_south", v, bank_name="Petworth Logistics South Pvt Ltd", fix={"files": {"bank": lambda p, v=v: bank_letter(p, v)}}); v = firm("Tarporley Beams East Pvt Ltd", "Tarporley", "Nikhil Rege", "Pune"); case("d_name_twice", v, bank_name="Tarporley Beams West Pvt Ltd"); (OUT / "d_name_twice" / "reply1").mkdir(exist_ok=True); (OUT / "d_name_twice" / "reply1" / "form.json").write_text("{}"); bank_letter(OUT / "d_name_twice" / "reply1" / "bank.pdf", v)
 
     # ---- verification
     import csv; seed = {r["vendor_id"]: r for r in csv.DictReader(open(OUT.parent / "data" / "vendors.csv"))}; staff = {r["staff_id"]: r for r in csv.DictReader(open(OUT.parent / "data" / "staff.csv"))}

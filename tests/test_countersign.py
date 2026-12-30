@@ -34,7 +34,7 @@ def token(c, r): return store.get_run(c.cookies["ws"], r["id"])["token"]
 def test_every_case(c, key): r = go(c, key); assert r["case"]["ok"], (r["first"], r["decision"]["reason"])
 
 
-@pytest.mark.parametrize("key,end", [(k, {"07_wrong_country_format": "signoff", "c_iban": "signoff", "c_treaty": "signoff", "c_no_gst_form": "no_gstin", "d_letter": "third_party"}.get(k)) for k in CASES if (store.SAMPLES / k / "fix").exists()])
+@pytest.mark.parametrize("key,end", [(k, {"07_wrong_country_format": "signoff", "c_iban": "signoff", "c_treaty": "signoff", "c_no_gst_form": "no_gstin", "d_letter": "third_party", "d_north_south": "near_name"}.get(k)) for k in CASES if (store.SAMPLES / k / "fix").exists()])
 def test_prepared_replies(c, key, end):
     r = go(c, key); assert r["has_reply"] and c.post(f"/api/submissions/{r['id']}/reply").status_code == 200
     r = get(c, r["id"]); assert r["decision"]["lead"] == end and r["round"] == 2
@@ -263,3 +263,6 @@ def test_opening_history_is_up_to_date(c, monkeypatch):
     monkeypatch.setenv("SEED", "on"); runs = c.get("/api/submissions").json()["runs"]; seed = json.loads(store.SEED.read_text())["runs"]; assert len(runs) == len(seed) and runs[0]["created"] > runs[-1]["created"]
     for r in seed: now = go(c, r["sample"]); assert (now["decision"]["headline"], now["decision"]["reason"], now["case"]["ok"]) == (r["decision"]["headline"], r["decision"]["reason"], True), "run scripts/make_seed.py"
 def test_one_file_with_everything(c): r = go(c, "a_one_file"); assert r["documents"]["pan"]["inside"] == "tax" and c.get(f"/api/submissions/{r['id']}/page/bank/2").status_code == 200 and c.get(f"/api/submissions/{r['id']}/page/bank/0").status_code == 404
+def test_near_names_go_back_once_then_to_a_person(c):
+    r = go(c, "d_north_south"); assert r["decision"]["waiting_on"] == "vendor" and "SOUTH" not in str(c.get(f"/api/track/{token(c, r)}").json()).upper()  # the vendor is not told what the bank has
+    c.post(f"/api/submissions/{r['id']}/reply"); r = get(c, r["id"]); assert r["decision"]["waiting_on"] == "us" and "difference remains" in r["decision"]["reason"] and act(c, r, "review", action="approve", reason="looks the same").status_code == 422

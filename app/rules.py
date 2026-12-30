@@ -181,7 +181,7 @@ def _name_check(id, title, f, shown, slot, other=None):
         differ = difference(f["legal_name"], shown)
         if other and matches(other, shown): return check(id, title, "info", f"The {doc(slot)} shows {shown}, the same as the tax registration.")
         if slot == "tax": return check(id, title, "vendor", f"The form says {f['legal_name']}, the {doc(slot)} says {shown}. The difference is {differ}.", f"Your {doc(slot)} shows the name {shown}, and you entered {f['legal_name']}. Enter the name exactly as shown, or send the document for the right business.", ["legal_name"], [slot])
-        return check(id, title, "person", f"The {doc(slot)} shows {shown}, the application says {f['legal_name']}. The difference is {differ}. It may be a spelling slip or another business.")
+        return check(id, title, "vendor", f"The {doc(slot)} shows {shown}, the application says {f['legal_name']}. They differ by {differ}.", f"The name on your {doc(slot)} ({shown}) does not match the name you entered ({f['legal_name']}). Check both, re-enter the name carefully, or upload the correct document.", ["legal_name"], [slot], near=True)
     extra = " The names are similar but refer to different legal entities." if how == "kind" else ""
     return check(id, title, "vendor", f"The form says {f['legal_name']}, the {doc(slot)} says {shown}.{extra}", f"The name on your {doc(slot)} ({shown}) is not the legal name you entered ({f['legal_name']}). Send the document for the right business, or correct the name.", ["legal_name"], [slot])
 
@@ -215,7 +215,7 @@ def compare(f, ev):
         if t in CORE: continue
         if not v["legal_name"]: out.append(check("paper_name", Doc(t), "person", f"No business name could be read from the {doc(t)}. Manual check required."))
         elif matches(v["legal_name"], f["legal_name"]) or (f["trade_name"] and matches(v["legal_name"], f["trade_name"])) or matches(v["legal_name"], (ev.get("tax") or {}).get("legal_name")): out.append(check("paper_name", Doc(t), "pass", f"Issued to {v['legal_name']}."))
-        elif t != "quality" and same_name(v["legal_name"], f["legal_name"]) == "near": out.append(check("paper_name", Doc(t), "person", f"Issued to {v['legal_name']}, the application says {f['legal_name']}. The difference is {difference(f['legal_name'], v['legal_name'])}."))
+        elif t != "quality" and same_name(v["legal_name"], f["legal_name"]) == "near": out.append(check("paper_name", Doc(t), "vendor", f"Issued to {v['legal_name']}, the application says {f['legal_name']}. They differ by {difference(f['legal_name'], v['legal_name'])}.", f"The name on your {doc(t)} ({v['legal_name']}) does not match the name you entered ({f['legal_name']}). Check both, re-enter the name carefully, or upload the correct document.", ["legal_name"], [t], near=True))
         else: out.append(check("paper_name", Doc(t), "info" if t == "quality" else "vendor", f"It is for {v['legal_name']}, not {f['legal_name']}.", f"Your {doc(t)} is for {v['legal_name']}. Send the one for {f['legal_name']}.", docs=[t]))
     return out + check_dates(ev) or [check("compare", "Form against documents", "info", "No valid documents to compare yet.")]
 
@@ -257,7 +257,8 @@ def check_bank(f, ev, branch=None):
     elif holder:
         said = f" Reason given: {f['payee_reason']}." if f["payee_reason"] else ""
         close, near = same_name(holder, f["legal_name"]) == "kind", nearly_owns(holder, f)
-        out.append(check("near_name" if near else "holder", "Account belongs to the vendor", "person", f"The account is in the name of {holder}, but the vendor is {f['legal_name']} ({kind_name(f['entity_type'])}). " + ("The names are similar but refer to different legal entities." if close else f"They differ by {difference(f['legal_name'], holder)}. It may be a spelling slip, or another business." if near else "The account must be in the name of the business.") + said))
+        if near: out.append(check("near_name", "Account belongs to the vendor", "vendor", f"The proof of account is in the name of {holder}, and the vendor is {f['legal_name']}. They differ by {difference(f['legal_name'], holder)}. It may be a slip, or another business.", f"The account holder on your bank document ({holder}) does not match your legal name ({f['legal_name']}). Check both, re-enter the details carefully, or upload a bank document in the name of your business.", ["legal_name", "account_holder"], ["bank"], near=True)); holder = ""
+        if holder: out.append(check("holder", "Account belongs to the vendor", "person", f"The account is in the name of {holder}, but the vendor is {f['legal_name']} ({kind_name(f['entity_type'])}). " + ("The names are similar but refer to different legal entities." if close else "The account must be in the name of the business.") + said))
     if f["bank_country"] != f["country"]:
         out.append(check("bank_country", "Country of the bank", "person", f"The vendor is in {I.COUNTRIES[f['country']][0]}, but the account is in {I.BANK_COUNTRIES[f['bank_country']]}. Reason given: {f['bank_country_reason'] or 'none'}."))
     if f.get("_old") and account(f["_old"]["account_number"]) == account(f["account_number"]): out.append(check("same_account", "New account", "vendor", "The account provided is already on record.", "The account you provided is already on record. Enter the new account number.", ["account_number", "bank_code"], ["bank"]))
@@ -320,7 +321,8 @@ def check_outside(f, x):
         if not b["name"]: out.append(check("bank_no_name", "Name at the bank", "person", say(b, "The account exists, but the bank did not return a name.")))
         elif owns_account(b["name"], f): out.append(check("bank_real_name", "Name at the bank", "pass", say(b, f"The bank has this account under {b['name']}.")))
         elif third_party(f) and matches(b["name"], f["account_holder"]): out.append(check("bank_real_name", "Name at the bank", "pass", say(b, f"The bank has this account under {b['name']}, the company they asked us to pay.")))
-        elif nearly_owns(b["name"], f): out.append(check("near_name", "Name at the bank", "person", say(b, f"The bank has this account under {b['name']}, and the vendor is {f['legal_name']}. They differ by {difference(f['legal_name'], b['name'])}. It may be a spelling slip, or another business.")))
+        elif nearly_owns(b["name"], f): out.append(check("near_name", "Name at the bank", "vendor", say(b, f"The bank has this account under {b['name']}, and the vendor is {f['legal_name']}. They differ by {difference(f['legal_name'], b['name'])}. It may be a slip, or another business."),
+                                                         "The account details you entered do not match the bank's records. Re-enter them carefully, exactly as printed on your bank document, and upload a recent bank letter or statement.", ["account_holder", "account_number", "bank_code"], ["bank"], near=True))
         else: out.append(check("bank_real_name", "Name at the bank", "person", say(b, f"The bank has this account under {b['name']}, not {f['account_holder']}." + (" The proof of account shows the applicant's name. Possible misuse of company identity." if owns_account(f["account_holder"], f) else ""))))
     elif b["state"] == "invalid": out.append(check("bank_invalid", "Name at the bank", "vendor", say(b, f"The bank has no account {f['account_number']} at {f['bank_code']}."), f"Your bank does not recognise account {f['account_number']} with code {f['bank_code']}. Check both and send a fresh cancelled cheque or bank letter.", ["account_number", "bank_code"], ["bank"]))
     elif b["state"] == "bad_ifsc": out.append(check("bank_invalid", "Name at the bank", "vendor", say(b, f"The IFSC {f['bank_code']} does not exist."), f"The IFSC {f['bank_code']} does not exist. Correct it.", ["bank_code"], ["bank"]))
@@ -349,7 +351,7 @@ WORRIES = {  # id: (headline, who settles it, what they do)
     "blocked_phone": ("Shares a phone with a blocked vendor", "Compliance", "Establish how the two businesses are connected."),
     "staff": ("Undeclared relationship with an employee", "Compliance", "Confirm the relationship with the employee and the vendor separately."),
     "holder": ("Bank account not in the vendor's name", "Compliance", "Request an account in the name of the business, or evidence for this one."),
-    "near_name": ("Account name differs slightly", "Procurement", "Ask for a bank letter confirming the exact name, or confirm it by phone using independently sourced details. Approve only if it is the same business."),
+    "near_name": ("Account name does not match", "Procurement", "The vendor has already been asked once. Confirm the exact name with the bank or by phone using independently sourced details. Approve only if it is the same business."),
     "bank_real_name": ("Bank record shows a different account holder", "Compliance", "Do not pay this account. Contact the company using independently sourced details."),
     "bank_blocked": ("Account restricted by the bank", "Compliance", "Request a different account in the name of the business."),
     "bank_no_name": ("Account holder not confirmed by the bank", "Procurement", "Confirm the account holder by phone using independently sourced details."),

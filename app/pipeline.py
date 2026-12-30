@@ -45,7 +45,7 @@ def new_run(ws, form, files, sample=None, vendor=None, via="form", fast=False, r
     f = clean_form(form)
     if vendor: f |= {k: vendor[k] for k in ("legal_name", "trade_name", "country", "entity_type", "tax_id", "pan", "email", "phone")} | {"_old": {k: vendor[k] for k in ("account_number", "bank_code", "phone")}}
     run = {"id": uuid.uuid4().hex[:12], "ws": ws, "token": secrets.token_urlsafe(18), "kind": kind, "created": time.time(), "updated": time.time(), "status": "queued", "error": None, "sample": sample, "round": 1, "allowance": 0, "rounds": [],
-           "form": f, "files": {}, "outside_tries": 0, "review": None, "vendor_id": vendor["vendor_id"] if vendor else None, "log": [], "fast": fast, "replies": list(replies), "first": None, "readings": {}, "accepted": [], "restarts": 0} | _fresh(kind)
+           "form": f, "files": {}, "outside_tries": 0, "review": None, "vendor_id": vendor["vendor_id"] if vendor else None, "log": [], "fast": fast, "replies": list(replies), "first": None, "readings": {}, "accepted": [], "asked_names": [], "restarts": 0} | _fresh(kind)
     attach(run, files); note(run, (f"{vendor['legal_name']} requested a change of bank account" if vendor else f"Application received from {f['legal_name'] or 'an unnamed vendor'}" + (" by email" if via == "email" else "")) + f", with {len(files)} document{'' if len(files) == 1 else 's'}")
     store.save_run(run); submit(run); return run
 
@@ -128,6 +128,7 @@ def steps(run):
     def record(st, cs, ok):
         for c in cs:  # a difference the reviewer has already looked at and accepted. A new document or answer changes the wording, so it is asked again
             if c["status"] == "vendor" and (a := next((a for a in run["accepted"] if a["id"] == c["id"] and a["detail"] == c["detail"]), None)): c |= {"status": "info", "detail": f"{c['detail']} Accepted by the reviewer: {a['reason']}"}
+            elif c["status"] == "vendor" and c["facts"].get("near") and c["id"] in run["asked_names"]: c |= {"status": "person", "detail": f"{c['detail']} The vendor was asked to correct this and the difference remains."}
         checks.extend(cs); st.done(ok, cs)
     try:
         run["status"] = "running"
@@ -155,6 +156,7 @@ def steps(run):
                         record(st, rules.check_outside(f, x), f"Confirmed with {rules.listed(asked)}.")
                 else:
                     n = len(checks); d = rules.decide(f, checks, run["round"], policy, kind, run["allowance"]); run["decision"] = d
+                    if d["waiting_on"] == "vendor": run["asked_names"] = sorted({*run["asked_names"], *(c["id"] for c in checks if c["status"] == "vendor" and c["facts"].get("near"))})
                     st.done("", checks[n:]); st.s["summary"] = {"approved": "Approved.", "pending": f"Assigned to {d['owner'].lower()}.", "rejected": "Rejected."}[d["status"]]; st.s["outcome"] = d["status"]
         d = run["decision"]; note(run, f"Decision: {d['status']}. {d['headline']}")
         if d["status"] == "approved": run["vendor_id"] = store.add_vendor(ws, f, run["id"]); note(run, f"Added to the vendor list as {run['vendor_id']}")

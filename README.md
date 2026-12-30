@@ -42,7 +42,7 @@ Open http://localhost:8000.
 | Under review | A reviewer needs to decide |
 | Rejected | Blocked vendor, inactive tax registration, or no valid tax identity |
 
-Decisions are made by fixed rules. Only an exact name is accepted automatically: a difference of one letter goes to a reviewer.
+Decisions are made by fixed rules. Only an exact name is accepted automatically: a difference of one letter goes back to the vendor to correct, and to a reviewer if it remains.
 
 The built-in reader handles usual certificate, PAN card, cheque, statement and bank letter layouts, including tilted, sideways and upside-down photographs. When a page is unclear and an AI key is set, the AI reader extracts the values. Each value must be found on the page to be used.
 
@@ -64,7 +64,7 @@ Records and uploaded files are kept in SQLite under `var/`. For hosting, set `DA
 
 ## Test vendors
 
-101 scenarios cover every outcome the checks can reach. Run them from the Test vendors page, or with:
+102 scenarios cover every outcome the checks can reach. Run them from the Test vendors page, or with:
 
     pip install -r requirements-dev.txt
     pytest -q

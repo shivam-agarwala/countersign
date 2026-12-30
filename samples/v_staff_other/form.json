@@ -11,14 +11,14 @@
  "trade_name": "Ridgeway",
  "bank_country": "IN",
  "legal_name": "Ridgeway Cleaning Pvt Ltd",
- "tax_id": "27ZZZCR6462G1ZI",
- "pan": "ZZZCR6462G",
- "address": "Unit 15, Industrial Estate",
+ "tax_id": "27ZZZCR6463H1ZF",
+ "pan": "ZZZCR6463H",
+ "address": "Unit 16, Industrial Estate",
  "city": "Pune",
  "postcode": "411019",
  "contact_name": "Suresh Malhotra",
  "email": "accounts@ridgeway.example",
- "phone": "+91 20 5550 0462",
+ "phone": "+91 20 5550 0463",
  "account_number": "000405550047",
  "bank_code": "ICIC0000004",
  "staff_name": "Neha Kulkarni",
@@ -27,5 +27,5 @@
  "sign_name": "Suresh Malhotra",
  "sign_role": "Director",
  "owners": "Suresh Malhotra",
- "bank_name": "KKBK"
+ "bank_name": "SBIN"
 }

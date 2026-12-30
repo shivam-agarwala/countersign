@@ -100,3 +100,9 @@ dialog{border:0;padding:26px;max-width:470px;width:calc(100vw - 32px);border-top
 .claims th[scope=row]{overflow-wrap:normal;word-break:normal;min-width:88px}
 .page .stamp{left:76%;top:70%;font-size:4.6cqw;border-width:4px;opacity:.75}
 .fixer input{font:inherit;padding:9px 11px;border:1px solid var(--edge);border-radius:3px;background:#fff;color:var(--ink)}.fixer form button{margin-top:14px}
+.seek{display:block;width:min(420px,100%);margin:18px 0 12px;font:inherit;padding:9px 12px;border:1px solid var(--edge);border-radius:3px;background:#fff;color:var(--ink)}.seek+.scroll{margin-top:0}
+#rest .panel,#after .panel{margin-top:18px}#after{margin-bottom:18px}#rest .note{margin:10px 0}.fixer button{margin-bottom:4px}.page a{display:block;cursor:zoom-in}
+.run .left{position:static}.run.busy .left{position:sticky;top:16px}
+@media(max-width:900px){.run{display:flex!important;flex-direction:column}.run .left,.run .side{display:contents}.run #verdict{order:1}.run #after{order:3}.run #tabs{order:4}.run #doc{order:5}.run #matrix{order:2;max-width:100%}.run #stages{order:6}.run #rest{order:7;width:100%}}
+.lede.wide{max-width:none;font-size:16px;color:var(--soft)}
+@media(max-width:900px){.run{gap:0}.run #doc{margin-bottom:18px}}
