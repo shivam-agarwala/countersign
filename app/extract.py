@@ -10,7 +10,8 @@ import base64, hashlib, json, os, re
 from . import reader
 from .identity import name_words
 from .questions import DOCS
-from .util import canon, parse_date, squash
+from .names import matches
+from .util import account, canon, parse_date, squash
 import httpx
 
 FIELDS = ["legal_name", "trade_name", "tax_id", "pan", "address", "status", "account_holder", "account_number", "bank_code", "udyam", "enterprise_type", "payee", "valid_until"]
@@ -34,12 +35,13 @@ def _b64(doc): return [base64.b64encode(reader.page_image(doc.source, p, doc.sca
 
 
 def _call_gemini(doc):
+    """Copying values off a page needs no reasoning, so thinking is turned down. That takes a reading from half a minute to a few seconds."""
     parts = [{"text": PROMPT + "\n\nText found on the document:\n" + doc.text}] + [{"inline_data": {"mime_type": "image/jpeg", "data": i}} for i in _b64(doc)]
-    err = None
-    for m in dict.fromkeys([os.getenv("GEMINI_MODEL", "gemini-3.6-flash"), "gemini-3.5-flash-lite"]):
+    err = None; quick = {"responseMimeType": "application/json", "thinkingConfig": {"thinkingLevel": "minimal"}}
+    for m, conf in [(m, c) for m in dict.fromkeys([os.getenv("GEMINI_MODEL", "gemini-3.6-flash"), "gemini-3.5-flash-lite"]) for c in (quick, {"responseMimeType": "application/json"})]:
+        if conf is not quick and getattr(getattr(err, "response", None), "status_code", None) != 400: continue  # only worth repeating if this model refused the setting
         try:
-            r = httpx.post(f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent", headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"]}, timeout=25,
-                           json={"contents": [{"parts": parts}], "generationConfig": {"responseMimeType": "application/json"}})
+            r = httpx.post(f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent", headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"]}, timeout=25, json={"contents": [{"parts": parts}], "generationConfig": conf})
             r.raise_for_status()
             return m, "".join(p.get("text", "") for p in r.json()["candidates"][0]["content"]["parts"] if not p.get("thought"))
         except (httpx.HTTPError, KeyError, IndexError) as e: err = e
@@ -144,37 +146,42 @@ def _built_in(doc):
     return raw
 
 
-def _sure(v, doc): return v["doc_type"] != "other" and doc.method == "text" and all(v[k] for k in NEEDS.get(v["doc_type"], ["legal_name"]))
+def _agrees(k, v, form):
+    if k not in form: return True
+    return matches(v, form[k]) if k in ("legal_name", "account_holder") else account(v) == account(form[k]) if k == "account_number" else canon(v) == canon(form[k])
 
 
-def _one(doc):
+def _sure(v, doc, form=None):
+    """Everything needed was found. On a scan a character can be misread, so there it also has to agree with what the vendor typed."""
+    need = NEEDS.get(v["doc_type"], ["legal_name"])
+    return v["doc_type"] != "other" and all(v[k] for k in need) and (doc.method == "text" or not form or all(_agrees(k, v[k], form) for k in need))
+
+
+_seen = {}  # what the AI said about a page, so a file is never paid for twice
+def _one(doc, form):
     """Returns (values, reader name, note) for one paper."""
     v, p = _clean(_built_in(doc)), provider()
-    if _sure(v, doc) or not p: return v, "Built-in reader", None
+    if _sure(v, doc, form) or not p: return v, "Built-in reader", None
+    key = (hashlib.sha256(doc.source).hexdigest(), tuple(doc.numbers), p)
+    if key in _seen: return _seen[key]
     try:
         model, txt = {"gemini": _call_gemini, "claude": _call_claude}[p](doc)
-        return _clean(json.loads(txt[txt.index("{"):txt.rindex("}") + 1])), model, None
+        if len(_seen) > 200: _seen.clear()
+        _seen[key] = _clean(json.loads(txt[txt.index("{"):txt.rindex("}") + 1])), model, None; return _seen[key]
     except Exception as e:
         code = getattr(getattr(e, "response", None), "status_code", None)
         return v, "Built-in reader", f"The AI reader was unavailable ({'HTTP ' + str(code) if code else type(e).__name__}), so the built-in reader was used."
 
 
-_seen = {}
-def extract(doc):
+def extract(doc, form=None):
     """Splits a file into the papers it holds and reads each. Returns [(paper, values, reader name, note)]."""
-    key = (hashlib.sha256(doc.source).hexdigest(), provider())
-    if key in _seen: return _seen[key]
     groups = []  # pages that could not be placed belong to the paper before them
     for p in doc.numbers:
         t = _clean(_built_in(doc.only([p])))["doc_type"]
         if groups and (t == "other" or t == groups[-1][0]): groups[-1][1].append(p)
         elif groups and groups[-1][0] == "other": groups[-1] = (t, groups[-1][1] + [p])
         else: groups.append((t, [p]))
-    papers = [doc.only(g) for _, g in groups] if len(groups) > 1 else [doc]; out = [(d, *_one(d)) for d in papers[:6]]
-    if not any(note for *_, note in out):
-        if len(_seen) > 200: _seen.clear()
-        _seen[key] = out
-    return out
+    return [(d, *_one(d, form)) for d in ([doc.only(g) for _, g in groups] if len(groups) > 1 else [doc])[:6]]
 
 
 def locate(doc, value):

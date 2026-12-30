@@ -202,7 +202,7 @@ def test_screening(monkeypatch):
 # ---- the AI reader, with the network replaced
 def fake(monkeypatch, body, code=200, always=True):
     extract._seen.clear()
-    if always: monkeypatch.setattr(extract, "_sure", lambda v, doc: False)
+    if always: monkeypatch.setattr(extract, "_sure", lambda v, doc, form=None: False)
     monkeypatch.setenv("GEMINI_API_KEY", "x")
     monkeypatch.setattr(extract.httpx, "post", lambda url, **k: httpx.Response(code, request=httpx.Request("POST", url), json={"candidates": [{"content": {"parts": [{"text": json.dumps(body(k["json"]["contents"][0]["parts"][0]["text"]) if body else None)}]}}]}))
 def ai(text):
@@ -210,7 +210,7 @@ def ai(text):
     if "Cancelled cheque" in text: return dict(doc_type="bank", account_holder="BRINDLE PACKAGING PVT LTD", account_number=f["account_number"], bank_code=f["bank_code"])
     if "Permanent Account Number details" in text: return dict(doc_type="pan", pan=f["pan"], legal_name=f["legal_name"])
     return dict(doc_type="tax", tax_id=f["tax_id"], legal_name=f["legal_name"], status="Active")
-def test_ai_only_reads_what_is_unclear(c, monkeypatch): fake(monkeypatch, ai, always=False); assert go(c, "01_clean")["reader"] == "Built-in reader" and go(c, "a_angle")["reader"].count("gemini") == 1
+def test_ai_only_reads_what_is_unclear(c, monkeypatch): fake(monkeypatch, ai, always=False); assert go(c, "01_clean")["reader"] == "Built-in reader" and go(c, "a_angle")["reader"] == "Built-in reader"
 def test_ai_happy(c, monkeypatch): fake(monkeypatch, ai); r = go(c, "01_clean"); assert r["status"] == "approved" and r["reader"].startswith("gemini")
 def test_ai_invented_value(c, monkeypatch): fake(monkeypatch, lambda t: ai(t) | ({"account_holder": "Someone Else Ltd"} if "cheque" in t else {})); assert "traceable" in problems(go(c, "01_clean"))
 @pytest.mark.parametrize("body,code", [(None, 429), (lambda t: "text", 200)])
@@ -266,3 +266,9 @@ def test_one_file_with_everything(c): r = go(c, "a_one_file"); assert r["documen
 def test_near_names_go_back_once_then_to_a_person(c):
     r = go(c, "d_north_south"); assert r["decision"]["waiting_on"] == "vendor" and "SOUTH" not in str(c.get(f"/api/track/{token(c, r)}").json()).upper()  # the vendor is not told what the bank has
     c.post(f"/api/submissions/{r['id']}/reply"); r = get(c, r["id"]); assert r["decision"]["waiting_on"] == "us" and "difference remains" in r["decision"]["reason"] and act(c, r, "review", action="approve", reason="looks the same").status_code == 422
+def test_ai_settles_a_scan_that_disagrees_with_the_form(c, monkeypatch):
+    fake(monkeypatch, lambda t: dict(doc_type="bank", account_holder="DUNMERE FASTENERS PVT LTD", account_number="6402005514874", bank_code="KKBK0008034"), always=False); f, d = api.pack("a_angle"); r = send(c, f | {"account_number": "6402005514875"}, d); assert "gemini" in r["reader"] and "bank_account_number" in problems(r)
+def test_ai_setting_refused_by_the_model(monkeypatch):
+    calls = []; monkeypatch.setenv("GEMINI_API_KEY", "x"); monkeypatch.setattr(extract, "_b64", lambda d: [])
+    def post(url, json, **k): calls.append("thinkingConfig" in json["generationConfig"]); return httpx.Response(400 if calls[-1] else 200, request=httpx.Request("POST", url), json={"candidates": [{"content": {"parts": [{"text": "{}"}]}}]})
+    monkeypatch.setattr(extract.httpx, "post", post); assert extract._call_gemini(type("D", (), {"text": ""})())[0] == "gemini-3.6-flash" and calls == [True, False]

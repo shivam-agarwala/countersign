@@ -90,11 +90,13 @@ def read_all(run):
     """Reads every file once. One file can hold several papers, so each heading gets the paper that belongs under it, and a
     required paper that was not attached is looked for inside the others. Returns ({slot: document}, notes)."""
     papers, docs, notes = {}, {}, set(); run["files"] = {s: f for s, f in run["files"].items() if not f.get("inside")}
+    def read(h):
+        try: return extract(reader.read_document(store.get_file(h), store.POLICY["max_pages"]), run["form"])
+        except reader.UnreadableDocument as e: return str(e)
+    hs = list(dict.fromkeys(f["sha"] for f in run["files"].values()))
+    with ThreadPoolExecutor(3) as pool: papers = dict(zip(hs, pool.map(read, hs)))  # several files wait for the AI reader at the same time
     for slot, info in run["files"].items():
         h, d = info["sha"], {"name": info["name"], "round": info["round"]}
-        if h not in papers:
-            try: papers[h] = extract(reader.read_document(store.get_file(h), store.POLICY["max_pages"]))
-            except reader.UnreadableDocument as e: papers[h] = str(e)
         if isinstance(papers[h], str): docs[slot] = d | {"error": papers[h]}; continue
         docs[slot] = d | _paper(run, slot, h, next((p for p in papers[h] if p[1]["doc_type"] == slot), papers[h][0])); notes |= {p[3] for p in papers[h] if p[3]}
     for t, (need, _) in documents(run["form"], run["kind"]).items():
