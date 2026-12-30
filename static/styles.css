@@ -107,3 +107,4 @@ dialog{border:0;padding:26px;max-width:470px;width:calc(100vw - 32px);border-top
 .lede.wide{max-width:none;font-size:16px;color:var(--soft)}
 @media(max-width:900px){.run{gap:0}.run #doc{margin-bottom:18px}}
 .by{font-size:13px;color:var(--soft);margin:0 0 10px}.by.ai{color:var(--carbon);font-weight:650}
+.page:not(.blank){min-height:240px}.page img{min-height:240px;object-fit:contain;object-position:top;background:#fff}
