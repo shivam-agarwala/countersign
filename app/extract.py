@@ -17,7 +17,7 @@ import httpx
 FIELDS = ["legal_name", "trade_name", "tax_id", "pan", "address", "status", "account_holder", "account_number", "bank_code", "udyam", "enterprise_type", "payee", "valid_until"]
 PROMPT = """You read documents that a supplier uploaded while registering as a vendor. Return only JSON with these keys:
 doc_type, one of: tax (GST, VAT or other tax registration), pan (Indian PAN), bank (cancelled cheque, bank letter or statement), msme (Udyam certificate), declaration (states the business is not registered for GST), incorporation (company registration or trade licence that creates the business), payee_letter (asks that payments go to another company, or a notice that invoices were assigned), licence (permission to deal in food, medicine or similar), dealer (a brand authorising a reseller), labour (provident fund or state insurance registration), insurance, trc (tax residency certificate), form41 (Indian Form 41 or 10F), nope (no permanent establishment in India), quality (ISO or similar), other;
-legal_name (the business the document is about), trade_name, tax_id, pan, address, status, account_holder, account_number, bank_code (IFSC, SWIFT or BIC), udyam, enterprise_type (Micro, Small or Medium), payee (only on a payee_letter: who should receive the money), valid_until (expiry date as printed).
+legal_name (the business the document is about), trade_name, tax_id, pan, address, status, account_holder (the name the account is held in, never the person a letter greets, is addressed to or is signed by), account_number, bank_code (IFSC, SWIFT or BIC), udyam, enterprise_type (Micro, Small or Medium), payee (only on a payee_letter: who should receive the money), valid_until (expiry date as printed).
 Rules:
 - Judge doc_type from the content, never from what the supplier says it is.
 - Copy names and numbers exactly as printed. Do not correct them.
@@ -34,14 +34,15 @@ def provider():
 def _b64(doc): return [base64.b64encode(reader.page_image(doc.source, p, doc.scanned.get(p))).decode() for p in doc.numbers[:3]]
 
 
-def _call_gemini(doc):
+FAST, STRONG = "gemini-3.5-flash-lite", "gemini-3.6-flash"
+def _call_gemini(doc, models=None):
     """Copying values off a page needs no reasoning, so the fast model goes first with thinking turned down. The larger one is the reserve."""
     parts = [{"text": PROMPT + "\n\nText found on the document:\n" + doc.text}] + [{"inline_data": {"mime_type": "image/jpeg", "data": i}} for i in _b64(doc)]
     err = None; quick = {"responseMimeType": "application/json", "thinkingConfig": {"thinkingLevel": "minimal"}}
-    for m, conf in [(m, c) for m in dict.fromkeys([os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"), "gemini-3.6-flash"]) for c in (quick, {"responseMimeType": "application/json"})]:
+    for m, conf in [(m, c) for m in models or dict.fromkeys([os.getenv("GEMINI_MODEL", FAST), STRONG]) for c in (quick, {"responseMimeType": "application/json"})]:
         if conf is not quick and getattr(getattr(err, "response", None), "status_code", None) != 400: continue  # only worth repeating if this model refused the setting
         try:
-            r = httpx.post(f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent", headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"]}, timeout=12, json={"contents": [{"parts": parts}], "generationConfig": conf})
+            r = httpx.post(f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent", headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"]}, timeout=20, json={"contents": [{"parts": parts}], "generationConfig": conf})
             r.raise_for_status()
             return m, "".join(p.get("text", "") for p in r.json()["candidates"][0]["content"]["parts"] if not p.get("thought"))
         except (httpx.HTTPError, KeyError, IndexError) as e: err = e
@@ -165,9 +166,12 @@ def _one(doc, form):
     key = (hashlib.sha256(doc.source).hexdigest(), tuple(doc.numbers), p)
     if key in _seen: return _seen[key]
     try:
-        model, txt = {"gemini": _call_gemini, "claude": _call_claude}[p](doc)
+        parse = lambda txt: _clean(json.loads(txt[txt.index("{"):txt.rindex("}") + 1])); model, txt = {"gemini": _call_gemini, "claude": _call_claude}[p](doc); got = parse(txt)
+        if p == "gemini" and model != STRONG and form and not (got["doc_type"] != "other" and all(got[k] and _agrees(k, got[k], form) for k in NEEDS.get(got["doc_type"], ["legal_name"]))):
+            try: model, txt = _call_gemini(doc, [STRONG]); got = parse(txt)  # the reading and the form disagree: the stronger model reads the page afresh, without being told what the form says
+            except Exception: pass
         if len(_seen) > 200: _seen.clear()
-        _seen[key] = _clean(json.loads(txt[txt.index("{"):txt.rindex("}") + 1])), model, None; return _seen[key]
+        _seen[key] = got, model, None; return _seen[key]
     except Exception as e:
         code = getattr(getattr(e, "response", None), "status_code", None)
         return v, "Built-in reader", f"The AI reader was unavailable ({'HTTP ' + str(code) if code else type(e).__name__}), so the built-in reader was used."

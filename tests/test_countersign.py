@@ -275,3 +275,8 @@ def test_ai_setting_refused_by_the_model(monkeypatch):
 def test_ai_reads_an_unfamiliar_layout(c, monkeypatch):
     assert go(c, "a_unfamiliar")["decision"]["lead"] == "wrong_document"; f = api.pack("a_unfamiliar")[0]
     fake(monkeypatch, lambda t: dict(doc_type="bank", account_holder=f["legal_name"], account_number=f["account_number"], bank_code=f["bank_code"]), always=False); r = go(c, "a_unfamiliar"); assert r["status"] == "approved" and r["case"]["ok"] and "gemini" in r["documents"]["bank"]["reader"] and r["documents"]["tax"]["reader"] == "Built-in reader"
+def test_stronger_model_gives_a_second_opinion(c, monkeypatch):
+    f = api.pack("a_unfamiliar")[0]; extract._seen.clear(); monkeypatch.setenv("GEMINI_API_KEY", "x")
+    def post(url, json, **k):
+        body = dict(doc_type="bank", account_holder=f["contact_name"] if extract.FAST in url else f["legal_name"], account_number=f["account_number"], bank_code=f["bank_code"]); return httpx.Response(200, request=httpx.Request("POST", url), json={"candidates": [{"content": {"parts": [{"text": __import__("json").dumps(body)}]}}]})
+    monkeypatch.setattr(extract.httpx, "post", post); r = go(c, "a_unfamiliar"); assert r["status"] == "approved" and r["documents"]["bank"]["reader"] == extract.STRONG
