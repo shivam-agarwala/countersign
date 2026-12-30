@@ -82,6 +82,9 @@ def statement(p, v, pages=1): layout(p, [(30, 40, "TEST BANK LTD", 12), (30, 75,
 def bank_letter(p, v): layout(p, [(30, 40, "TEST BANK LTD", 12), (30, 80, "To whomsoever it may concern"), (30, 115, f"This is to certify that M/s {v['account_holder']} is maintaining"), (30, 130, f"a current account bearing number {v['account_number']} with this branch,"), (30, 145, f"IFSC {v['bank_code']}. The account is active."), (30, 210, "Branch Manager")])
 
 
+def welcome(p, v): layout(p, [(40, 50, "Welcome to business banking", 14), (40, 95, f"Dear {v['contact_name']}, the new current account is open and ready to use."), (40, 125, f"It is held by {v['account_holder']} and you can share these"), (40, 140, "details with anyone who needs to pay you:"), (60, 170, " ".join(v["account_number"][i:i + 4] for i in range(0, len(v["account_number"]), 4)), 13), (60, 190, v["bank_code"], 13), (40, 225, "We look forward to working with you.")], (W, 300))
+
+
 def turned(p, quarters):
     """The same page as a photograph taken sideways or upside down."""
     d = pdfium.PdfDocument(str(p)); img = d[0].render(scale=2).to_pil().convert("RGB").rotate(90 * quarters, expand=True); d.close()
@@ -189,6 +192,7 @@ def more_cases():
     v = firm("Coldharbour Seeds Pvt Ltd", "Coldharbour", "Anita Ghosh", "Kolkata"); case("a_bank_letter", v, {"bank": lambda p, v=v: bank_letter(p, v)})
     v = firm("Danbury Optics Pvt Ltd", "Danbury", "Rakhi Sawhney", "New Delhi"); case("a_sideways", v, {"pan": lambda p, v=v: (pan_card(p, v), turned(p, 1)), "bank": lambda p, v=v: (leaf(p, v), turned(p, 2))})
     v = firm("Edgecote Ceramics Pvt Ltd", "Edgecote", "Hemant Soni", "Jaipur"); case("a_one_file", v, {"tax": lambda p, v=v: joined(p, lambda q: gst_form(q, v), lambda q: pan_card(q, v), lambda q: leaf(q, v))}, drop=["pan", "bank"])
+    v = firm("Fairlight Mosaics Pvt Ltd", "Fairlight", "Ritika Sen", "Pune"); case("a_unfamiliar", v, {"bank": lambda p, v=v: welcome(p, v)}, fix={"files": {"bank": lambda p, v=v: bank_letter(p, v)}})
     v = firm("Foxcombe Weaves Pvt Ltd", "Foxcombe", "Shobha Reddy", "Hyderabad", bank_name="other", bank_other="Khamgaon Urban Co-operative Bank", bank_branch="Khamgaon") | {"bank_code": "HDFC0CKUB01"}; case("a_other_bank", v, {"bank": lambda p, v=v: leaf(p, v)})
 
     # ---- completeness

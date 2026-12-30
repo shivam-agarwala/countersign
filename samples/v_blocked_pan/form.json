@@ -13,17 +13,17 @@
  "legal_name": "Eastmoor Traders",
  "tax_id": "29ZZZFE9901R1Z0",
  "pan": "ZZZFE9901R",
- "address": "Unit 8, Industrial Estate",
+ "address": "Unit 9, Industrial Estate",
  "city": "Bengaluru",
  "postcode": "560037",
  "contact_name": "Sanjay Kapoor",
  "email": "accounts@eastmoor.example",
- "phone": "+91 80 5550 0455",
- "account_number": "6455005516835",
- "bank_code": "HDFC0001102",
+ "phone": "+91 80 5550 0456",
+ "account_number": "6456005516872",
+ "bank_code": "UTIB0000710",
  "account_holder": "Eastmoor Traders",
  "sign_name": "Sanjay Kapoor",
  "sign_role": "Partner",
  "owners": "Sanjay Kapoor",
- "bank_name": "HDFC"
+ "bank_name": "UTIB"
 }

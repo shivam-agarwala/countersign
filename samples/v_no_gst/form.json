@@ -12,17 +12,17 @@
  "bank_country": "IN",
  "legal_name": "Mahesh Gaikwad",
  "tax_id": "",
- "pan": "ZZZPG6472S",
- "address": "Unit 25, Industrial Estate",
+ "pan": "ZZZPG6473T",
+ "address": "Unit 26, Industrial Estate",
  "city": "Pune",
  "postcode": "411019",
  "contact_name": "Mahesh Gaikwad",
  "email": "accounts@gaikwadcarpentry.example",
- "phone": "+91 20 5550 0472",
- "account_number": "6472005517464",
- "bank_code": "KKBK0008034",
+ "phone": "+91 20 5550 0473",
+ "account_number": "6473005517501",
+ "bank_code": "SBIN0007104",
  "account_holder": "Mahesh Gaikwad",
  "sign_name": "Mahesh Gaikwad",
  "sign_role": "Owner",
- "bank_name": "KKBK"
+ "bank_name": "SBIN"
 }

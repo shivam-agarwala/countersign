@@ -22,6 +22,7 @@ _CASES = {
         ("a_statement", "Eight-page bank statement", "Account number printed with leading zeros", "approved", None, {}),
         ("a_bank_letter", "Bank letter as proof of account", "Details written in a paragraph", "approved", None, {}),
         ("a_sideways", "Photographs taken sideways and upside down", "PAN card and cheque", "approved", None, {}),
+        ("a_unfamiliar", "Bank paper in an unfamiliar layout", "Welcome letter with unlabelled numbers. Needs the AI reader, otherwise the vendor is asked for another document", "approved", None, {"or_else": ("pending", "vendor", "wrong_document")}),
         ("a_one_file", "All documents in one file", "GST certificate, PAN card and cheque in a single PDF", "approved", None, {}),
         ("a_other_bank", "Bank not on the list", "Urban cooperative bank, bank and branch entered by the vendor", "approved", None, {}),
     ],
@@ -118,10 +119,10 @@ _CASES = {
         ("b_other_name", "Bank shows a different account holder", "Cheque names the vendor, bank record does not", "us", "bank_real_name", {"vendor": "V-102"}),
     ],
 }
-CASES = {k: {"key": k, "id": f"{GROUPS[g][0]}{n:02d}", "group": g, "title": t, "about": a, "status": _OUT[o][0], "waiting": _OUT[o][1], "lead": lead, "after": None, "vendor": None, "replies": []} | opt
+CASES = {k: {"key": k, "id": f"{GROUPS[g][0]}{n:02d}", "group": g, "title": t, "about": a, "status": _OUT[o][0], "waiting": _OUT[o][1], "lead": lead, "after": None, "vendor": None, "replies": [], "or_else": None} | opt
          for g, rows in _CASES.items() for n, (k, t, a, o, lead, opt) in enumerate(rows, 1)}
 
 
 def result(case, first):
     """Did the first decision match what the case must produce?"""
-    return first and first["status"] == case["status"] and first["waiting"] == case["waiting"] and first["lead"] == case["lead"]
+    got = first and (first["status"], first["waiting"], first["lead"]); return bool(got) and got in ((case["status"], case["waiting"], case["lead"]), case["or_else"])

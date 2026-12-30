@@ -272,3 +272,6 @@ def test_ai_setting_refused_by_the_model(monkeypatch):
     calls = []; monkeypatch.setenv("GEMINI_API_KEY", "x"); monkeypatch.setattr(extract, "_b64", lambda d: [])
     def post(url, json, **k): calls.append("thinkingConfig" in json["generationConfig"]); return httpx.Response(400 if calls[-1] else 200, request=httpx.Request("POST", url), json={"candidates": [{"content": {"parts": [{"text": "{}"}]}}]})
     monkeypatch.setattr(extract.httpx, "post", post); assert extract._call_gemini(type("D", (), {"text": ""})())[0] == "gemini-3.5-flash-lite" and calls == [True, False]
+def test_ai_reads_an_unfamiliar_layout(c, monkeypatch):
+    assert go(c, "a_unfamiliar")["decision"]["lead"] == "wrong_document"; f = api.pack("a_unfamiliar")[0]
+    fake(monkeypatch, lambda t: dict(doc_type="bank", account_holder=f["legal_name"], account_number=f["account_number"], bank_code=f["bank_code"]), always=False); r = go(c, "a_unfamiliar"); assert r["status"] == "approved" and r["case"]["ok"] and "gemini" in r["documents"]["bank"]["reader"] and r["documents"]["tax"]["reader"] == "Built-in reader"
