@@ -44,21 +44,16 @@ def group_lines(words):
     return [sorted(l, key=lambda w: w.x0) for l in lines]
 
 
-def _ocr(img, page):
-    """Reads the page as one block. If any word came out doubtful, reads it a second way and keeps the surer result."""
+def _ocr(img, page, mode=6):
+    """Returns (score, lines, confident words, whether any word came out doubtful). mode is how the page is laid out: 6 one block, 4 columns."""
     import pytesseract
-    def read(psm):
-        d = pytesseract.image_to_data(img, config=f"--oem 1 --psm {psm}", output_type=pytesseract.Output.DICT, timeout=90)
-        words = [(i, t.strip().replace("§", "5"), float(c)) for i, (t, c) in enumerate(zip(d["text"], d["conf"])) if t.strip()]
-        return d, words, sum(len(t) * c for _, t, c in words), any(c < 60 and any(x.isalnum() for x in t) for _, t, c in words)
-    best = read(6)
-    if best[3]: best = max(best, read(4), key=lambda r: r[2])
-    (d, words, _, _), groups, (W, H) = best, {}, img.size
+    d = pytesseract.image_to_data(img, config=f"--oem 1 --psm {mode}", output_type=pytesseract.Output.DICT, timeout=90)
+    words, groups, (W, H) = [(i, t.strip().replace("§", "5"), float(c)) for i, (t, c) in enumerate(zip(d["text"], d["conf"])) if t.strip()], {}, img.size
     for i, t, conf in words:
         if conf < 20: continue
         w = Word(t, page, d["left"][i] / W, d["top"][i] / H, (d["left"][i] + d["width"][i]) / W, (d["top"][i] + d["height"][i]) / H)
         groups.setdefault((d["block_num"][i], d["par_num"][i], d["line_num"][i]), []).append(w)
-    return group_lines([w for g in groups.values() for w in g]), sum(c >= 70 and len(re.sub(r"\W", "", t)) >= 4 for _, t, c in words)
+    return sum(len(t) * c for _, t, c in words), group_lines([w for g in groups.values() for w in g]), sum(c >= 70 and len(re.sub(r"\W", "", t)) >= 4 for _, t, c in words), any(c < 60 and any(x.isalnum() for x in t) for _, t, c in words)
 
 
 def _angle(img):
@@ -79,13 +74,18 @@ def _turn(img, quarters, angle):
 
 def _read_scan(img, page):
     """Upright first. If little of it makes sense, the photo is probably sideways or upside down."""
-    def attempt(q): im = _turn(img, q, 0); a = _angle(im); lines, good = _ocr(_turn(im, 0, a).convert("L"), page); return good, lines, [q, a]
+    import pytesseract
+    def attempt(q): im = _turn(img, q, 0); turn = [q, _angle(im)]; return _ocr(_turn(im, 0, turn[1]).convert("L"), page), turn
     best = attempt(0)
-    if best[0] < 8:
-        for q in (3, 1, 2):
-            best = max(best, attempt(q), key=lambda r: r[0])
-            if best[0] >= 8: break
-    return best[1], best[2]
+    if best[0][2] < 8:
+        try: guess = (4 - int(re.search(r"Rotate: (\d+)", pytesseract.image_to_osd(img)).group(1)) // 90) % 4  # which way up does it look
+        except Exception: guess = 0  # too little text to tell
+        for q in dict.fromkeys(x for x in (guess, 3, 1, 2) if x):
+            best = max(best, attempt(q), key=lambda r: r[0][2])
+            if best[0][2] >= 8: break
+    read, turn = best
+    if read[3]: read = max(read, _ocr(_turn(img, *turn).convert("L"), page, 4), key=lambda r: r[0])  # some words are doubtful: read it a second way and keep the surer result
+    return read[1], turn
 
 
 def _open(content):

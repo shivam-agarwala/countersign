@@ -271,4 +271,4 @@ def test_ai_settles_a_scan_that_disagrees_with_the_form(c, monkeypatch):
 def test_ai_setting_refused_by_the_model(monkeypatch):
     calls = []; monkeypatch.setenv("GEMINI_API_KEY", "x"); monkeypatch.setattr(extract, "_b64", lambda d: [])
     def post(url, json, **k): calls.append("thinkingConfig" in json["generationConfig"]); return httpx.Response(400 if calls[-1] else 200, request=httpx.Request("POST", url), json={"candidates": [{"content": {"parts": [{"text": "{}"}]}}]})
-    monkeypatch.setattr(extract.httpx, "post", post); assert extract._call_gemini(type("D", (), {"text": ""})())[0] == "gemini-3.6-flash" and calls == [True, False]
+    monkeypatch.setattr(extract.httpx, "post", post); assert extract._call_gemini(type("D", (), {"text": ""})())[0] == "gemini-3.5-flash-lite" and calls == [True, False]

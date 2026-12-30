@@ -35,13 +35,13 @@ def _b64(doc): return [base64.b64encode(reader.page_image(doc.source, p, doc.sca
 
 
 def _call_gemini(doc):
-    """Copying values off a page needs no reasoning, so thinking is turned down. That takes a reading from half a minute to a few seconds."""
+    """Copying values off a page needs no reasoning, so the fast model goes first with thinking turned down. The larger one is the reserve."""
     parts = [{"text": PROMPT + "\n\nText found on the document:\n" + doc.text}] + [{"inline_data": {"mime_type": "image/jpeg", "data": i}} for i in _b64(doc)]
     err = None; quick = {"responseMimeType": "application/json", "thinkingConfig": {"thinkingLevel": "minimal"}}
-    for m, conf in [(m, c) for m in dict.fromkeys([os.getenv("GEMINI_MODEL", "gemini-3.6-flash"), "gemini-3.5-flash-lite"]) for c in (quick, {"responseMimeType": "application/json"})]:
+    for m, conf in [(m, c) for m in dict.fromkeys([os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"), "gemini-3.6-flash"]) for c in (quick, {"responseMimeType": "application/json"})]:
         if conf is not quick and getattr(getattr(err, "response", None), "status_code", None) != 400: continue  # only worth repeating if this model refused the setting
         try:
-            r = httpx.post(f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent", headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"]}, timeout=25, json={"contents": [{"parts": parts}], "generationConfig": conf})
+            r = httpx.post(f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent", headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"]}, timeout=12, json={"contents": [{"parts": parts}], "generationConfig": conf})
             r.raise_for_status()
             return m, "".join(p.get("text", "") for p in r.json()["candidates"][0]["content"]["parts"] if not p.get("thought"))
         except (httpx.HTTPError, KeyError, IndexError) as e: err = e
