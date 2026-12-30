@@ -92,7 +92,7 @@ class Form {
   }
   offer(key, value, text) { const q = $(`[data-key=${key}]`, this.root); if (!q) return; $(".fill", q)?.remove(); if (!value) return; const b = document.createElement("button"); b.type = "button"; b.className = "link fill small"; b.textContent = text; b.onclick = () => { $("input", q).value = value; this.seen.add(key); this.plan(); }; $("input", q).after(b); }
   blank(s) { return s.need === "must" && !this.form[s.key]; }
-  tell(s, q) { const on = this.seen.has(s.key), bad = on && (s.problem || (this.blank(s) ? s.choices === "tick" ? "Please confirm to continue." : "This field is required." : "")); say(q, bad ? "bad" : on && s.warning ? "warn" : "good", bad || (on && s.warning) || (this.form[s.key] && !s.problem ? this.p.notes[s.key] : "")); }
+  tell(s, q) { const on = this.seen.has(s.key) || !!this.form[s.key] && !q.contains(document.activeElement), bad = on && (s.problem || (this.blank(s) ? s.choices === "tick" ? "Please confirm to continue." : "This field is required." : "")); say(q, bad ? "bad" : on && s.warning ? "warn" : "good", bad || (on && s.warning) || (this.form[s.key] && !s.problem ? this.p.notes[s.key] : "")); }
   async ready() { clearTimeout(this.t); await this.plan(); const list = this.p.fields.filter(this.filter); list.forEach(s => this.seen.add(s.key)); this.draw(); const bad = list.find(s => s.problem || this.blank(s)); if (bad) { const i = $(`[data-key=${bad.key}] :is(input,select)`, this.root); i.focus(); i.closest(".q").scrollIntoView({ block: "center" }); } return !bad; }
 }
 const LEGEND = `<p class="legend">${STAR} Required</p>`;
