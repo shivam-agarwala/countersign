@@ -99,3 +99,4 @@ dialog{border:0;padding:26px;max-width:470px;width:calc(100vw - 32px);border-top
 .fixer{border-top:1px solid var(--line);padding:10px 0}.fixer:first-of-type{border-top:0}.fixer summary{cursor:pointer;font-weight:600}.fixer form{padding:10px 0 4px}.fixer label{display:block;font-weight:600;font-size:14px}.fixer input{width:100%;margin-top:4px}
 .claims th[scope=row]{overflow-wrap:normal;word-break:normal;min-width:88px}
 .page .stamp{left:76%;top:70%;font-size:4.6cqw;border-width:4px;opacity:.75}
+.fixer input{font:inherit;padding:9px 11px;border:1px solid var(--edge);border-radius:3px;background:#fff;color:var(--ink)}.fixer form button{margin-top:14px}
