@@ -12,9 +12,11 @@ Requires Python 3.12 or later, and Tesseract for scanned documents (`brew instal
 | Address | For |
 |---|---|
 | http://localhost:8000 | Vendors: register, follow an application, change a bank account |
-| http://localhost:8000/team | The procurement team: applications, vendor list, test vendors, integrations |
+| http://localhost:8000/team | The team: applications, vendors, analytics, process, rules, FAQs, test vendors, integrations |
 
-The two are separate pages with separate code. Vendors can only call `/api/portal`, which never returns a reason, a check or another vendor's details. The team uses `/api/team`.
+The two are separate pages with separate code. Vendors can only call `/api/portal`, which never returns a reason, a check or another vendor's details. The team uses `/api/team`, which answers only after signing in.
+
+**Team password.** Set `TEAM_PASSWORD` on the server. It is never stored in the code. Each person also enters their name, which is recorded beside their decisions. On a hosted server without a password the dashboard stays locked. On your own computer without one, it opens directly.
 
 ## Features
 
@@ -30,6 +32,7 @@ The two are separate pages with separate code. Vendors can only call `/api/porta
 - Applications by status, with the reason and the person responsible
 - Live view of each check, with values marked on the original documents
 - Unusual documents can be entered by hand and differences accepted with a reason. All checks then run again
+- Process map, analytics, rules and FAQs. The rules and FAQs link to the test vendors that show them, and a test fails if they disagree
 - What the vendor currently sees, beside what we know
 - Reviewer decisions, requests for information, activity log and CSV export
 - Vendor list, with bank account changes confirmed by phone
@@ -84,6 +87,8 @@ All businesses, people, numbers and documents in the test data are fictional. A 
 
 | Path | Contents |
 |---|---|
+| `app/access.py` | Team sign-in |
+| `app/handbook.py`, `app/analytics.py` | Process, rules and FAQs, and the figures |
 | `app/questions.py` | Form questions, required documents and when each applies |
 | `app/rules.py` | Checks, decisions and vendor messages |
 | `app/banks.py`, `app/external.py`, `app/watchlist.py` | Bank branches and external services |
@@ -96,6 +101,7 @@ All businesses, people, numbers and documents in the test data are fictional. A 
 ## Current limitations
 
 - Emails are drafted, not sent. Reminder dates are shown, not acted on.
-- The team dashboard has no sign-in yet. Each browser has its own workspace, so visitors never see each other's data. For real use, put a sign-in in front of `/team` and `/api/team`.
+- The team shares one password. For real use, replace `app/access.py` with the company's single sign-on and give Procurement and Compliance different rights.
+- Each browser has its own workspace, so visitors never see each other's data.
 - Bank accounts outside India are confirmed manually.
 - Without Cashfree, the GST registration and bank account holder of a new Indian vendor are confirmed by a reviewer.

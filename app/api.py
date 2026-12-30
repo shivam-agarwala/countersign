@@ -5,7 +5,7 @@ There are two sides. "portal" is what a vendor can ask for: the form, and their 
 a vendor by accident."""
 import csv, io, json, re, secrets, time
 from datetime import datetime, timezone
-from . import banks, external, identity, pipeline, questions as Q, rules, store, watchlist
+from . import access, analytics, banks, external, handbook, identity, pipeline, questions as Q, rules, store, watchlist
 from . import reader
 from .extract import extract, provider
 from .testpacks import CASES, GROUPS, result
@@ -27,13 +27,13 @@ def route(method, pattern, side="team"):
     return add
 
 
-def handle(ws, method, path, body=None, files=None, side=None):
-    """body: dict. files: {slot: (name, bytes)}. side: who is asking, None for our own scripts. Returns something JSON can hold, or a Raw."""
+def handle(ws, method, path, body=None, files=None, side=None, who=None):
+    """body: dict. files: {slot: (name, bytes)}. side: which part is asking, None for our own scripts. who: the person signed in, for the record. Returns something JSON can hold, or a Raw."""
     body, files = body if isinstance(body, dict) else {}, {k: v for k, v in (files or {}).items() if k in Q.DOCS and v[1]}
     for name, content in files.values():
         if len(content) > MAX_BYTES: raise Refused(413, f"{name} is larger than 10 MB.")
     files = {k: (n, as_pdf(n, c)) for k, (n, c) in files.items()}
-    store.ensure_workspace(ws)
+    store.ensure_workspace(ws); pipeline.acting.set(who or "Reviewer")
     for m, pat, fn, whose in ROUTES:
         if m == method and side in (None, whose) and (hit := pat.match(path)): return fn(ws, body, files, **hit.groupdict())
     raise Refused(404, "There is nothing here.")
@@ -340,6 +340,29 @@ def _correct(token, form, files):
 
 @route("POST", "track/{token}", "portal")
 def answer(ws, b, files, token): return _correct(token, b.get("form") or {}, files)
+
+
+# ---------------------------------------------------------------- how we work: the process, the figures, the rules and the questions
+@route("GET", "me")
+def me(ws, b, f): return {"name": pipeline.acting.get(), "sign_in": access.state() == "on"}
+
+
+@route("GET", "process")
+def process(ws, b, f): return handbook.process() | {"figures": analytics.figures(store.list_runs(ws))}
+
+
+@route("GET", "analytics")
+def get_analytics(ws, b, f):
+    runs = store.list_runs(ws)
+    return {"all": analytics.figures(runs), "vendors": analytics.figures([r for r in runs if not r["sample"]]), "tests": analytics.figures([r for r in runs if r["sample"]])}
+
+
+@route("GET", "rules")
+def get_rules(ws, b, f): return handbook.rules()
+
+
+@route("GET", "faqs")
+def get_faqs(ws, b, f): return handbook.faqs()
 
 
 # ---------------------------------------------------------------- connections

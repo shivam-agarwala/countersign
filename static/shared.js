@@ -17,7 +17,7 @@ const wire = {
     if (files && Object.keys(files).length) { o.body = new FormData(); o.body.append("body", JSON.stringify(body || {})); for (const k in files) o.body.append(k, files[k]); }
     else if (body) { o.body = JSON.stringify(body); o.headers = { "Content-Type": "application/json" }; }
     try { r = await fetch(API + path, o); } catch { throw new Error("Unable to reach the server. Check your connection and try again."); }
-    const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(typeof j.detail === "string" ? j.detail : "The request could not be completed. Please try again."); return j;
+    const j = await r.json().catch(() => ({})); if (r.status === 401 && document.body.dataset.side === "team") { location.reload(); return new Promise(() => {}); } if (!r.ok) throw new Error(typeof j.detail === "string" ? j.detail : "The request could not be completed. Please try again."); return j;
   },
   image: p => API + p,
   async file(p, name) { const r = await fetch(API + p); return new File([await r.blob()], name, { type: "application/pdf" }); },

@@ -2,11 +2,11 @@ import io, json, os, sys, tempfile
 from datetime import date
 from pathlib import Path
 os.environ.update(COUNTERSIGN_VAR=tempfile.mkdtemp(), STAGE_PAUSE_MS="0", WATCHLIST="off", SEED="off")
-for k in ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "CASHFREE_CLIENT_ID", "CASHFREE_CLIENT_SECRET", "CASHFREE_PUBLIC_KEY", "CASHFREE_ENV"): os.environ.pop(k, None)
+for k in ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "CASHFREE_CLIENT_ID", "CASHFREE_CLIENT_SECRET", "CASHFREE_PUBLIC_KEY", "CASHFREE_ENV", "TEAM_PASSWORD", "RENDER", "DATABASE_URL"): os.environ.pop(k, None)
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import httpx, pytest
 from fastapi.testclient import TestClient
-from app import api, banks, external, extract, identity as I, names, pipeline, questions as Q, rules, store, watchlist
+from app import access, analytics, api, banks, external, extract, handbook, identity as I, names, pipeline, questions as Q, rules, store, watchlist
 from app.main import app
 from app.testpacks import CASES
 
@@ -317,3 +317,44 @@ def test_change_link_shows_little_and_belongs_to_one_vendor(c):
     u = change_url(c, "V-102"); assert u == change_url(c, "V-102") and set(c.get(u).json()) == {"legal_name", "vendor_id", "country", "account", "phone", "buyer", "contact"} and len(c.get(u).json()["phone"]) == 4
     assert c.get("/api/portal/change/V-102").status_code == 404; c.post("/api/team/reset"); assert c.get(u).status_code == 404
 def test_approved_vendor_can_ask_to_change_account(c): r = go(c, "01_clean"); x = c.get("/api/portal/track/" + token(c, r)).json()["change"]; assert c.get("/api/portal/change/" + x).json()["vendor_id"] == r["vendor_id"]
+
+
+# ---- team sign-in
+def sign(c, password="pass phrase 1", name="Asha Rao", **h): return c.post("/api/signin", json={"name": name, "password": password}, headers=h)
+@pytest.fixture
+def locked(monkeypatch): monkeypatch.setenv("TEAM_PASSWORD", "pass phrase 1"); access._failed.clear(); yield TestClient(app); access._failed.clear()
+def test_every_team_request_needs_sign_in(locked):
+    for m, p, _, side in api.ROUTES:
+        if side == "team": assert locked.request(m, "/api/team/" + p.pattern.strip("^$").replace("(?P<", "").replace(">[^/]+)", "")).status_code == 401
+    assert "Team sign in" in locked.get("/team").text and "team.js" not in locked.get("/team").text and locked.get("/api/portal/home").status_code == 200
+def test_sign_in_and_out(locked):
+    assert sign(locked, "wrong").status_code == 401 and sign(locked, name=" ").status_code == 401; r = sign(locked); assert r.status_code == 200 and "httponly" in r.headers["set-cookie"].lower() and "pass" not in r.headers["set-cookie"]
+    assert locked.get("/api/team/me").json() == {"name": "Asha Rao", "sign_in": True} and "team.js" in locked.get("/team").text
+    locked.post("/api/signout"); assert locked.get("/api/team/submissions").status_code == 401
+def test_cookie_cannot_be_forged_or_outlive_the_password(locked, monkeypatch):
+    sign(locked); good = locked.cookies["team"]; text, mark = good.split(".")
+    for bad in (text, text + ".", text + "." + mark[:-2] + "xx", "x." + mark, "." , "a.b.c", access.base64.urlsafe_b64encode(b'{"name":"x","until":9999999999}').decode().rstrip("=") + "." + mark): assert access.who(bad) is None, bad
+    real = access.time.time; monkeypatch.setattr(access.time, "time", lambda: real() + 13 * 3600); assert access.who(good) is None; monkeypatch.setattr(access.time, "time", real)
+    assert access.who(good) == "Asha Rao"; monkeypatch.setenv("TEAM_PASSWORD", "another"); assert access.who(good) is None
+def test_guessing_is_cut_off(locked): assert [sign(locked, "no", **{"x-forwarded-for": "9.9.9.9"}).status_code for _ in range(8)] == [401] * 8 and "Too many" in sign(locked, **{"x-forwarded-for": "9.9.9.9"}).json()["detail"] and sign(locked, **{"x-forwarded-for": "8.8.8.8"}).status_code == 200
+def test_hosted_without_a_password_stays_locked(c, monkeypatch): monkeypatch.setenv("RENDER", "true"); assert c.get("/api/team/submissions").status_code == 401 and "not set up" in sign(c, "").json()["detail"] and c.get("/api/portal/home").status_code == 200
+def test_decision_carries_the_name(locked):
+    sign(locked); r = go(locked, "v_no_gst"); locked.post(f"/api/team/submissions/{r['id']}/review", json={"action": "approve", "reason": "exemption seen", "confirmed": True}); r = get(locked, r["id"])
+    assert r["review"]["by"] == "Asha Rao" and any(l["text"].startswith("Asha Rao approved") for l in r["log"]) and "Asha" not in str(locked.get("/api/portal/track/" + r["token"]).json())
+
+
+# ---- what the team reads must be what the system does
+def test_faqs_cover_every_case_and_tell_the_truth():
+    n, items = handbook.numbers(), [x for g in handbook.faqs()["groups"] for x in g["items"]]; assert sorted(i for x in items for i in x["cases"]) == sorted(n)
+    assert all(handbook.expected(n[i]) == x["end"] for x in items for i in x["cases"]) and all(x["end"] is None or x["cases"] for x in items)
+def test_rules_page_matches_the_cases():
+    n, r = handbook.numbers(), handbook.rules(); assert all(i in n for x in r["principles"] + r["settled"] for i in x["cases"]) and all(x["action"] for x in r["reasons"]["us"] + r["reasons"]["rejected"])
+    assert sorted(i for rows in r["reasons"].values() for x in rows for i in x["cases"]) == sorted(i for i, c in n.items() if c["lead"])
+def test_process_page_has_every_stage(): assert [s["id"] for s in handbook.process()["stages"]] == [s[0] for s in pipeline.STAGES]
+def test_figures_add_up(c):
+    for k in ("01_clean", "05_wrong_document", "04_linked_to_blocked", "06_company_personal_account", "c_three"): go(c, k)
+    r = go(c, "10_expired_licence"); c.post(f"/api/team/submissions/{r['id']}/reply"); a = c.get("/api/team/analytics").json(); x = a["all"]
+    assert x["total"] == 6 == sum(x["outcomes"].values()) and x["outcomes"] == {"approved": 2, "vendor": 1, "us": 2, "rejected": 1} and (x["straight"], x["first_time"], x["fixed"]) == (2, 1, 1)
+    assert sum(p["stopped"] for p in x["path"]) + x["outcomes"]["approved"] == 6 and sum(d["count"] for d in x["days"]) == 6 and a["vendors"]["total"] == 0 and a["tests"]["total"] == 6
+    assert next(y for y in x["reasons"] if y["title"] == "Document expired")["approved"] == 1 and c.get("/api/team/process").json()["figures"]["total"] == 6
+def test_figures_with_nothing(): x = analytics.figures([]); assert x["total"] == 0 and x["reasons"] == [] and len(x["days"]) == 14

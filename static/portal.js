@@ -164,5 +164,5 @@ async function home(v) {
 // ---------- shell
 function portal(buyer, purpose, mail) { $("#buyer").textContent = buyer; $("#footco").textContent = buyer; if (mail) { $("#footmail").textContent = mail; $("#footmail").href = "mailto:" + mail; } document.title = `${purpose} | ${buyer}`; }
 lost = `<p style="margin-top:14px"><a class="button" href="#/">Vendor registration</a></p>`;
-arriving = page => { $("#staff").hidden = page in PAGES && page !== ""; $$(".portal nav a").forEach(a => a.getAttribute("href") === "#/" + page ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")); };
+arriving = page => { $("#staff").hidden = ["apply", "change", "track"].includes(page); $$(".portal nav a").forEach(a => a.getAttribute("href") === "#/" + page ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")); };
 begin({ "": home, apply, change, track, policy });

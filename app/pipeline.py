@@ -5,6 +5,7 @@ steps() is a generator: it does one stage at a time and pauses in between. The s
 submission at a time per workspace, so two copies of the same vendor cannot both be approved."""
 import json, os, secrets, time, traceback, uuid
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import ContextVar
 from . import banks, external, reader, rules, store
 from .extract import FIELDS as VALUES, NEEDS, extract, locate
 from .names import owns_account
@@ -16,6 +17,7 @@ STAGES = [("form", "Application form", "Completeness"), ("read", "Documents", ""
 CHANGE = {"bank": "Consistency"}  # stages a bank change skips would leave their heading behind
 PAUSE = int(os.getenv("STAGE_PAUSE_MS", "500")) / 1000  # a viewing pause so people can follow. Recorded timings exclude it.
 _queues = {}
+acting = ContextVar("acting", default="Reviewer")  # the person signed in, so the log says who did it
 
 
 def clean_form(raw):
@@ -202,13 +204,13 @@ def read_by_hand(run, slot, values, reason):
     v = {k: " ".join(str(values.get(k) or "").split())[:200] for k in spec["fields"]}
     if not all(v.values()): raise ValueError("Enter every value as printed on the document.")
     run["readings"][slot] = {"sha": run["files"][slot]["sha"], "values": v, "reason": reason, "at": time.time()}
-    return again(run, f"Reviewer entered the {DOCS[slot][0]} by hand: {reason}")
+    return again(run, f"{acting.get()} entered the {DOCS[slot][0]} by hand: {reason}")
 
 
 def accept(run, id, detail, reason):
     if not any(c["id"] == id and c["detail"] == detail and c["status"] == "vendor" and id in ACCEPTABLE for c in open_checks(run, "vendor")): raise ValueError("This item cannot be accepted. Ask the vendor to correct it.")
     run["accepted"].append({"id": id, "detail": detail, "reason": reason, "at": time.time()})
-    return again(run, f"Reviewer accepted a difference: {detail} Reason: {reason}")
+    return again(run, f"{acting.get()} accepted a difference: {detail} Reason: {reason}")
 
 
 CALL_FIRST = {"near_name", "outside_off", "blocked_owner", "bank_blocked", "bank_no_name", "holder", "shared_account", "bank_real_name", "register_name", "register_missing", "outside_down", "third_party", "bank_country", "bank_change", "sanctions"}
@@ -222,7 +224,7 @@ def open_checks(run, *status): return [c for s in run["stages"] for c in s["chec
 
 def review(run, action, reason, confirmed, document=False, account=False):
     """A person settles a pending submission. The automatic decision is kept beside theirs, never overwritten."""
-    who, d = "Reviewer", run["decision"]
+    who, d = acting.get(), run["decision"]
     if action == "ask":  # send it back to the vendor with a question
         asks = d["held_back"] + d["asks"] + [{"text": reason, "fields": ["account_holder", "bank_country", "account_number", "bank_code"] if account else [], "docs": (["bank"] if account else []) + (["extra"] if document else [])}]
         if not any(a["fields"] or a["docs"] for a in asks): raise ValueError("Select what the vendor may provide in reply.")
@@ -233,6 +235,6 @@ def review(run, action, reason, confirmed, document=False, account=False):
         if any(c["id"] == "existing" for c in open_checks(run, "person")): raise ValueError("This business is already an approved vendor. Update the existing record instead.")
         if {c["id"] for c in open_checks(run, "person")} & CALL_FIRST and not confirmed: raise ValueError("Confirm that you have verified this independently.")
         run["vendor_id"] = store.change_account(run["ws"], run["vendor_id"], run["form"], run["id"]) if run["kind"] == "bank_change" else store.add_vendor(run["ws"], run["form"], run["id"])
-    run["review"] = {"action": action, "reason": reason, "confirmed": bool(confirmed), "at": time.time()}; run["status"] = "approved" if action == "approve" else "rejected"; run["updated"] = time.time()
+    run["review"] = {"action": action, "reason": reason, "confirmed": bool(confirmed), "by": who, "at": time.time()}; run["status"] = "approved" if action == "approve" else "rejected"; run["updated"] = time.time()
     note(run, f"{who} {'approved' if action == 'approve' else 'rejected'} it: {reason}" + (" (independently verified)" if confirmed else "") + ("" if action != "approve" else f". Account changed for {run['vendor_id']}" if run["kind"] == "bank_change" else f". Added as {run['vendor_id']}"))
     store.save_run(run); return run
