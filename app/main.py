@@ -17,8 +17,8 @@ def health(): return {"ok": True}
 
 @app.get("/team")
 def team(request: Request):
-    """The same address shows the sign-in page or the dashboard."""
-    page = "team.html" if access.who(request.cookies.get(access.COOKIE)) else "signin.html"
+    """The same address shows the entrance or the dashboard."""
+    cookie = request.cookies.get(access.COOKIE); page = "team.html" if cookie and access.who(cookie) else "signin.html" if access.needed() else "enter.html"
     return FileResponse(store.ROOT / "static" / page, headers={"Cache-Control": "no-store"})
 
 

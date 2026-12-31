@@ -14,9 +14,9 @@ Requires Python 3.12 or later, and Tesseract for scanned documents (`brew instal
 | http://localhost:8000 | Vendors: register, follow an application, change a bank account |
 | http://localhost:8000/team | The team: applications, vendors, analytics, process, rules, FAQs, test vendors, integrations |
 
-The two are separate pages with separate code. Vendors can only call `/api/portal`, which never returns a reason, a check or another vendor's details. The team uses `/api/team`, which answers only after signing in.
+The two are separate pages with separate code. Vendors can only call `/api/portal`, which never returns a reason, a check or another vendor's details. The team uses `/api/team`.
 
-**Team password.** Set `TEAM_PASSWORD` on the server. It is never stored in the code. Each person also enters their name, which is recorded beside their decisions. On a hosted server without a password the dashboard stays locked. On your own computer without one, it opens directly.
+**Team access.** One click opens the dashboard, which suits a demonstration: every browser has its own workspace and all data is fictional. To require a sign-in, set `TEAM_PASSWORD` on the server. The same page then asks for a name and password, and the name is recorded beside each decision.
 
 ## Features
 
@@ -101,7 +101,7 @@ All businesses, people, numbers and documents in the test data are fictional. A 
 ## Current limitations
 
 - Emails are drafted, not sent. Reminder dates are shown, not acted on.
-- The team shares one password. For real use, replace `app/access.py` with the company's single sign-on and give Procurement and Compliance different rights.
+- Team access is open by default, and `TEAM_PASSWORD` adds one shared password. For real use, replace `app/access.py` with the company's single sign-on and give Procurement and Compliance different rights.
 - Each browser has its own workspace, so visitors never see each other's data.
 - Bank accounts outside India are confirmed manually.
 - Without Cashfree, the GST registration and bank account holder of a new Indian vendor are confirmed by a reviewer.

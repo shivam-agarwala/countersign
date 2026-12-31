@@ -302,7 +302,7 @@ def test_portal_cannot_call_the_team_side(c):
     assert c.get("/api/submissions").status_code == 404 and c.get("/api/other/submissions").status_code == 404
 def test_team_side_has_no_vendor_requests(c): assert c.post("/api/team/plan", json={}).status_code == 404 and c.get("/api/team/track/x").status_code == 404
 def test_pages_do_not_load_each_other(c):
-    a, b = c.get("/").text, c.get("/team").text; assert "portal.js" in a and "team.js" not in a and "team.js" in b and "portal.js" not in b
+    a = c.get("/").text; c.post("/api/signin", json={}); b = c.get("/team").text; assert "portal.js" in a and "team.js" not in a and "team.js" in b and "portal.js" not in b
     js = c.get("/portal.js").text; assert not any(w in js for w in ("submissions/${", "matrix", "Test vendors", "needs_call"))
 def test_both_sides_show_the_same_application(c):
     f, d = api.pack("01_clean"); t = c.get("/api/portal/home").json()["apply"]; x = c.post("/api/portal/submissions", data={"body": json.dumps({"form": f, "invite": t})}, files=upload(d)).json()
@@ -338,7 +338,10 @@ def test_cookie_cannot_be_forged_or_outlive_the_password(locked, monkeypatch):
     real = access.time.time; monkeypatch.setattr(access.time, "time", lambda: real() + 13 * 3600); assert access.who(good) is None; monkeypatch.setattr(access.time, "time", real)
     assert access.who(good) == "Asha Rao"; monkeypatch.setenv("TEAM_PASSWORD", "another"); assert access.who(good) is None
 def test_guessing_is_cut_off(locked): assert [sign(locked, "no", **{"x-forwarded-for": "9.9.9.9"}).status_code for _ in range(8)] == [401] * 8 and "Too many" in sign(locked, **{"x-forwarded-for": "9.9.9.9"}).json()["detail"] and sign(locked, **{"x-forwarded-for": "8.8.8.8"}).status_code == 200
-def test_hosted_without_a_password_stays_locked(c, monkeypatch): monkeypatch.setenv("RENDER", "true"); assert c.get("/api/team/submissions").status_code == 401 and "not set up" in sign(c, "").json()["detail"] and c.get("/api/portal/home").status_code == 200
+def test_without_a_password_one_click_opens_the_dashboard(c):
+    x = c.get("/team").text; assert "Enter as team" in x and "team.js" not in x and 'type="password"' not in x
+    assert c.post("/api/signin", json={}).status_code == 200 and "team.js" in c.get("/team").text; c.post("/api/signout"); assert "Enter as team" in c.get("/team").text
+def test_entry_without_a_password_is_worth_nothing_once_one_is_set(c, monkeypatch): c.post("/api/signin", json={}); monkeypatch.setenv("TEAM_PASSWORD", "x y z"); assert c.get("/api/team/me").status_code == 401 and "Team sign in" in c.get("/team").text
 def test_decision_carries_the_name(locked):
     sign(locked); r = go(locked, "v_no_gst"); locked.post(f"/api/team/submissions/{r['id']}/review", json={"action": "approve", "reason": "exemption seen", "confirmed": True}); r = get(locked, r["id"])
     assert r["review"]["by"] == "Asha Rao" and any(l["text"].startswith("Asha Rao approved") for l in r["log"]) and "Asha" not in str(locked.get("/api/portal/track/" + r["token"]).json())

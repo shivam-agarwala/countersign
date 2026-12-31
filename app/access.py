@@ -1,5 +1,6 @@
-"""Team sign-in. One password, set as TEAM_PASSWORD on the server and never written in the code. Each person also gives
-their name, which is recorded beside every decision they make.
+"""The way into the team dashboard. Without TEAM_PASSWORD, one click on the team page is enough: right for a demonstration,
+where every browser has its own workspace and all data is fictional. Set TEAM_PASSWORD on the server and the same page asks
+for a name and that password instead, every team request needs it, and the name is recorded beside each decision.
 
 A signed cookie proves the sign-in. Its key comes from the password, so changing the password signs everybody out."""
 import base64, functools, hashlib, hmac, json, os, time
@@ -9,10 +10,7 @@ _failed = {}  # who is trying: [times of wrong passwords]
 
 
 def password(): return os.getenv("TEAM_PASSWORD", "").strip()
-def hosted(): return bool(os.getenv("RENDER") or os.getenv("DATABASE_URL"))
-def state():
-    """on: a password is needed. off: none is set and this is somebody's own computer. locked: none is set on a public server, so nobody gets in."""
-    return "on" if password() else "locked" if hosted() else "off"
+def needed(): return bool(password())
 
 
 @functools.lru_cache(4)
@@ -27,8 +25,8 @@ def issue(name):
 
 def who(cookie):
     """The name of the person signed in, or None."""
-    if state() == "off": return "Reviewer"
-    if state() == "locked" or not cookie or cookie.count(".") != 1: return None
+    if not needed(): return "Reviewer"
+    if not cookie or cookie.count(".") != 1: return None
     text, given = cookie.split(".")
     if not hmac.compare_digest(_sign(text).encode(), given.encode("utf-8", "replace")): return None
     d = json.loads(base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))); return d["name"] if d["until"] > time.time() else None
@@ -36,7 +34,7 @@ def who(cookie):
 
 def sign_in(name, given, caller):
     """Returns (cookie, None) or (None, why not). Wrong passwords are counted, so nobody can keep guessing."""
-    if state() == "locked": return None, "Sign-in is not set up on this server."
+    if not needed(): return "entered", None
     now = time.time(); recent = _failed[caller] = [t for t in _failed.get(caller, []) if t > now - WINDOW]
     if len(recent) >= TRIES: return None, "Too many attempts. Try again in 15 minutes."
     name = " ".join(str(name or "").split())[:60]

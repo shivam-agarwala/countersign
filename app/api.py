@@ -344,7 +344,7 @@ def answer(ws, b, files, token): return _correct(token, b.get("form") or {}, fil
 
 # ---------------------------------------------------------------- how we work: the process, the figures, the rules and the questions
 @route("GET", "me")
-def me(ws, b, f): return {"name": pipeline.acting.get(), "sign_in": access.state() == "on"}
+def me(ws, b, f): return {"name": pipeline.acting.get(), "sign_in": access.needed()}
 
 
 @route("GET", "process")

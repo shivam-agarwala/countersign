@@ -218,6 +218,6 @@ async function badge() { try { setBadge((await get("submissions")).runs.filter(r
 lost = `<a class="button" href="#/">Go to applications</a>`;
 arriving = page => $$(".bar nav a").forEach(a => a.getAttribute("href") === "#/" + (page === "check" ? "" : page) ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
 $("#ask").onclose = async () => { if ($("#ask").returnValue !== "yes") return; $("#ask").returnValue = ""; try { await post("reset"); setBadge(0); toast("Data reset"); route(); } catch (e) { toast(e.message); } };
-get("me").then(m => { if (!m.sign_in) return; $("#me").textContent = m.name; $("#me").hidden = $("#signout").hidden = false; }).catch(() => {});
+get("me").then(m => { if (!m.sign_in) return; $("#me").textContent = m.name; $("#me").hidden = false; }).catch(() => {});
 $("#signout").onclick = async () => { await fetch("/api/signout", { method: "POST" }); location.reload(); };
 begin({ "": v => inbox(v), tests: (v, id) => { if (id) { testSeek = id; testFilter = "all"; } return tests(v); }, vendors, connections, check, analytics, process, rules, faqs });
