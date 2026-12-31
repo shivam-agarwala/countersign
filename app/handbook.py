@@ -7,7 +7,7 @@ from .testpacks import CASES
 
 # stage: (what is checked, what happens if something is wrong, what it is compared with)
 STAGE = {
-    "form": ("Every required answer is present and looks real: tax numbers, IFSC, phone, email and address.", "The vendor is asked to correct it.", "The form"),
+    "form": ("Every required answer is present and looks real: tax numbers, IFSC, phone and email.", "The vendor is asked to correct it.", "The form"),
     "read": ("Each file is opened, read and recognised. Scans and photographs are read as well. The AI reader is used only when the built-in reader is unsure, and each value it returns must be found on the page.", "The vendor is asked for the right document or a clearer copy.", "The documents"),
     "identity": ("The PAN inside the GSTIN, the type of business and the state all agree.", "The vendor is asked which one is right. With no valid GSTIN or PAN at all, the application is rejected.", "GSTIN, PAN and PIN code"),
     "compare": ("Names and numbers on the form match every document. Documents are in date, and the tax registration is active.", "The vendor is asked to correct the form or send the right document. A cancelled registration is rejected.", "Form and documents"),
@@ -84,10 +84,10 @@ FAQ = {
         ("What if the vendor's bank is not on our list?", "The vendor enters the bank and branch by name. The IFSC must still belong to a real branch.", "approved", ["A19"]),
     ],
     "Something is missing or invalid": [
-        ("What if required answers or declarations are left out?", "The vendor is asked for exactly those. Nothing else has to be entered again.", "vendor", ["C01", "C04"]),
-        ("What if somebody types nonsense to get past the form?", "Phone numbers, emails, addresses, years and names are checked for being plausible, not only for being filled in.", "vendor", ["C02", "C20"]),
+        ("What if required answers or declarations are left out?", "The form cannot be submitted without them. The same check runs again on our side, so an incomplete application is never approved.", "vendor", ["C01", "C04"]),
+        ("What if somebody types nonsense to get past the form?", "Phone numbers, emails, years and names are checked for being plausible, not only for being filled in.", "vendor", ["C02", "C20"]),
         ("What if the name is typed in Hindi?", "The vendor is asked for the name in English letters, as printed on the PAN, because that is what the tax register and the bank compare with.", "vendor", ["C03"]),
-        ("What if a required document is not attached?", "The vendor is asked for it. Which documents are required depends on what they supply and where they are registered.", "vendor", ["C05", "C06", "C21", "C22", "C25"]),
+        ("What if a required document is not attached?", "The form cannot be submitted without it, and the same check runs again on our side. Which documents are required depends on what they supply and where they are registered.", "vendor", ["C05", "C06", "C21", "C22", "C25"]),
         ("What if the wrong document is attached?", "The vendor is told which document arrived and which one is needed.", "vendor", ["C07"]),
         ("What if a scan cannot be read, or the file has a password?", "The vendor is asked for a clearer or unlocked copy. We never guess at what a page says.", "vendor", ["C08", "C09"]),
         ("What if a licence or registration has expired?", "The vendor is asked for the current one. Documents that expire within 30 days are accepted and noted.", "vendor", ["C10", "C11"]),

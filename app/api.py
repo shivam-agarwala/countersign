@@ -67,6 +67,14 @@ def start(ws, form, files, **k):
     r = pipeline.new_run(ws, form, files, **k); return {"id": r["id"], "token": r["token"]}
 
 
+def whole(form, files, kind="new"):
+    """A vendor cannot submit an application with something required left out. The form says so first. This is for anyone who goes around it."""
+    f = pipeline.clean_form(form); gone = [Q.label(k, f) if not k.startswith("d_") else "the declarations" for k, n in Q.fields(f, kind).items() if n == "must" and not f[k]]
+    if kind == "new" and not form.get("country"): gone.append(Q.FIELDS["country"][1])
+    gone += [Q.DOCS[s][0] for s, (n, _) in Q.documents(f, kind).items() if n == "must" and s not in files]
+    if gone: raise Refused(422, f"Please complete: {rules.listed(list(dict.fromkeys(gone)))}.")
+
+
 def connections():
     return {"reader": {"on": bool(provider()), "name": {"gemini": "Gemini", "claude": "Claude"}.get(provider(), "Built-in reader")}, "india": {"on": external.configured(), "name": external.source_name(), "test": external.mode() == "sandbox"},
             "sanctions": watchlist.info(), "branches": banks.COUNT, "storage": store.db.e.keeps}
@@ -76,7 +84,7 @@ def connections():
 def policy(ws, b, f):
     """The vendor policy. The document list comes from the same place as the checks, so what we publish is what we enforce."""
     p = store.POLICY
-    return {k: p[k] for k in ("buyer_name", "contact_email", "policy_version", "policy_effective", "review_days", "max_rounds", "max_pages")} | {"documents": [{"name": Q.DOCS[s][0], "accepted": Q.DOCS[s][1], "who": w} for s, w in Q.WHO.items()]}
+    return {k: p[k] for k in ("buyer_name", "contact_email", "review_days", "max_rounds", "max_pages")} | {"documents": [{"name": Q.DOCS[s][0], "accepted": Q.DOCS[s][1], "who": w} for s, w in Q.WHO.items()]}
 
 
 # ---------------------------------------------------------------- the form
@@ -84,7 +92,8 @@ def policy(ws, b, f):
 def plan(ws, b, files):
     """Given the answers so far: which questions and documents apply to this vendor, what is wrong, and what we already
     worked out ourselves. The form redraws from this, so the vendor never sees a question that is not for them."""
-    f = pipeline.clean_form(b.get("form") or {}); kind = "bank_change" if b.get("kind") == "bank_change" else "new"
+    raw = b.get("form") or {}; f = pipeline.clean_form(raw); kind = "bank_change" if b.get("kind") == "bank_change" else "new"
+    chosen = kind == "bank_change" or raw.get("country") in identity.COUNTRIES  # until the country is chosen, only the questions that suit every country
     if kind == "bank_change" and b.get("change"): v = by_change_link(str(b["change"]))[1]; f |= {k: v[k] for k in ("legal_name", "trade_name", "entity_type", "country")}
     bad, warn, notes, suggest = rules.format_problems(f), {}, {}, None  # bad stops the vendor there and then. warn lets them carry on, in case they are right.
     if f["tax_id"] and "tax_id" not in bad and Q.home(f):
@@ -97,10 +106,11 @@ def plan(ws, b, files):
     if f["bank_country"] == "IN" and identity.valid_ifsc(f["bank_code"]) and "bank_code" not in bad:
         if b_ := banks.branch(f["bank_code"]): notes["bank_code"] = banks.describe(b_)
         else: warn["bank_code"] = "No bank branch has this IFSC. Please copy it again from your cheque book or passbook."
+    if not chosen: bad.pop("postcode", None); notes.pop("postcode", None)
     groups = lambda k: banks.GROUPS + [["Any other bank", [["other", banks.CHOICES["other"]]]]] if k == "bank_name" else None
-    spec = lambda k, need: {"key": k, "need": need, "step": Q.FIELDS[k][0], "section": Q.SECTION[k], "label": Q.label(k, f), "help": Q.FIELDS[k][2], "example": Q.example(k, f), "choices": Q.FIELDS[k][3], "groups": groups(k), "suggest": k == "bank_other" and f["bank_country"] == "IN", "problem": bad.get(k), "warning": warn.get(k)}
-    return {"fields": [spec(k, n) for k, n in Q.fields(f, kind).items()], "documents": [{"slot": s, "need": n, "why": w, "label": Q.DOCS[s][0], "help": Q.DOCS[s][1]} for s, (n, w) in Q.documents(f, kind).items()],
-            "notes": notes, "suggest_pan": suggest, "country": f["country"], "name": f["legal_name"]}
+    spec = lambda k, need: {"key": k, "need": need, "step": Q.FIELDS[k][0], "section": Q.SECTION[k], "label": Q.label(k, f) if chosen else Q.FIELDS[k][1], "help": Q.FIELDS[k][2], "example": Q.example(k, f) if chosen or k != "postcode" else "", "choices": Q.FIELDS[k][3], "groups": groups(k), "suggest": k == "bank_other" and f["bank_country"] == "IN", "problem": bad.get(k), "warning": warn.get(k)}
+    return {"fields": [spec(k, n) for k, n in Q.fields(f, kind).items() if chosen or k == "country" or Q.FIELDS[k][0] != "tax"], "documents": [{"slot": s, "need": n, "why": w, "label": Q.DOCS[s][0], "help": Q.DOCS[s][1]} for s, (n, w) in Q.documents(f, kind).items()],
+            "notes": notes, "suggest_pan": suggest, "country": f["country"] if chosen else "", "name": f["legal_name"]}
 
 
 @route("GET", "banks", "portal")
@@ -126,11 +136,11 @@ def home(ws, b, f):
 def lookup(ws, b, f):
     """For a vendor who has lost the link. The reference alone is not enough, and guessing against one address is cut off."""
     ref, email = re.sub(r"[^0-9a-f]", "", str(b.get("ref") or "").lower())[:6], str(b.get("email") or "").strip().lower()[:200]
-    if len(ref) != 6 or "@" not in email: raise Refused(422, "Enter the six-character reference and the email address used in the application.")
+    if len(ref) != 6 or "@" not in email: raise Refused(422, "Enter your six-character application number and the email address used in the application.")
     key = f"lookup {email} {int(time.time() // 3600)}"
     if _tries.get(key, 0) >= 10: raise Refused(429, "Too many attempts. Please try again in an hour.")
     if (t := store.find_ref(ws, ref, email)): return {"token": t}
-    _tries[key] = _tries.get(key, 0) + 1; raise Refused(404, "No application matches this reference and email address.")
+    _tries[key] = _tries.get(key, 0) + 1; raise Refused(404, "No application matches this application number and email address.")
 
 
 @route("GET", "invite/{token}", "portal")
@@ -148,7 +158,7 @@ def submit(ws, b, files):
     if key:
         try: store.clear_case(ws, key)
         except ValueError as e: raise Refused(409, str(e))
-    return start(ws, b.get("form") or {}, files, sample=key)
+    whole(b.get("form") or {}, files); return start(ws, b.get("form") or {}, files, sample=key)
 
 
 @route("POST", "identify", "portal")

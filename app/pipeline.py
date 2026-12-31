@@ -29,6 +29,7 @@ def clean_form(raw):
     if not home(f): f["pan"] = f["udyam"] = f["no_tax_id"] = ""; f["msme"] = ""
     else: f["no_tax_id"] = f["no_tax_id"] or "no"; f["treaty"] = ""
     if f["no_tax_id"] == "yes": f["tax_id"] = ""
+    for k in ("entity", "supply"): f[k + "_other"] = f[k + "_other"] if f["entity_type" if k == "entity" else k] == "other" else ""
     for k in ("tax_id", "pan", "bank_code", "udyam", "account_number", "postcode"): f[k] = f[k].upper().replace(" ", "") if k != "postcode" or home(f) else f[k].upper()
     if f["bank_country"] != "IN": f["bank_name"] = f["bank_branch"] = ""
     elif f["bank_name"] != "other": f["bank_other"] = f["bank_branch"] = ""

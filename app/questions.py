@@ -9,7 +9,7 @@ from . import banks, identity as I
 from .names import owns_account
 
 SUPPLY = {"goods": "Goods or raw materials", "food": "Food or drink", "medical": "Medicines or medical devices", "resale": "Another company's branded goods", "services": "Professional services",
-          "software": "Software or IT", "labour": "Workers at our site", "transport": "Transport or logistics"}
+          "software": "Software or IT", "labour": "Workers at our site", "transport": "Transport or logistics", "other": "Other"}
 PAYEE = {"finance": "A finance company that has purchased our invoices", "group": "A parent or group company", "other": "Another person or company"}
 SECURITY = {"certified": "ISO 27001 or SOC 2 certified", "policy": "Written security policy", "none": "No formal policy"}
 BANKS = banks.CHOICES
@@ -17,26 +17,28 @@ YESNO = {"yes": "Yes", "no": "No"}
 
 # key: (step, label, help, choices). Choices None means free text, "tick" means a tick box. Order here is order on screen.
 FIELDS = {
-    "country": ("business", "Country of registration", "", {k: v[0] for k, v in I.COUNTRIES.items()}),
     "entity_type": ("business", "Type of business", "", I.ENTITY),
+    "entity_other": ("business", "Please specify the type of business", "", None),
     "legal_name": ("business", "Legal name", "As shown on your tax registration. Sole proprietors: enter your own full name.", None),
     "trade_name": ("business", "Trade name", "", None),
-    "reg_number": ("business", "Company number", "", None),
     "started": ("business", "Year established", "", None),
     "website": ("business", "Website", "", None),
     "address": ("business", "Address", "Building, street and area", None),
     "city": ("business", "City", "", None),
     "postcode": ("business", "PIN or postcode", "", None),
     "supply": ("business", "What will you supply?", "", SUPPLY),
+    "supply_other": ("business", "Please specify what you will supply", "", None),
     "handles_data": ("business", "Will you handle personal data of our customers or staff?", "", YESNO),
     "security": ("business", "Data protection in place", "", SECURITY),
     "contact_name": ("contact", "Full name", "", None),
     "email": ("contact", "Work email", "Application updates are sent here.", None),
     "phone": ("contact", "Phone number", "Include the area or country code. We use this number to confirm any change of bank account.", None),
     "sponsor": ("contact", "Name of your contact at our company", "The person who invited you to register.", None),
+    "country": ("tax", "Country of tax registration", "", {k: v[0] for k, v in I.COUNTRIES.items()}),
     "no_tax_id": ("tax", "Are you registered for GST?", "", {"no": "Yes", "yes": "No"}),
     "tax_id": ("tax", "Tax registration number", "", None),
     "pan": ("tax", "PAN", "", None),
+    "reg_number": ("tax", "Company number", "", None),
     "msme": ("tax", "Are you registered as a micro, small or medium enterprise (Udyam)?", "", YESNO),
     "udyam": ("tax", "Udyam registration number", "", None),
     "treaty": ("tax", "Do you claim a reduced rate under a tax treaty with India?", "Three supporting documents are required.", YESNO),
@@ -62,10 +64,10 @@ FIELDS = {
     "sign_name": ("confirm", "Name of signatory", "", None),
     "sign_role": ("confirm", "Designation", "", None),
 }
-STEPS = {"business": "Business", "contact": "Contact", "tax": "Tax", "bank": "Bank account", "papers": "Documents", "confirm": "Review and submit"}
+STEPS = {"business": "Business details", "contact": "Contact details", "tax": "Tax details", "bank": "Bank details", "papers": "Documents", "confirm": "Review and submit"}
 SECTIONS = [  # (heading, the questions under it). Every question belongs to exactly one.
-    ("Business identity", "country entity_type legal_name trade_name reg_number started website"), ("Registered address", "address city postcode"), ("Goods and services", "supply handles_data security"),
-    ("Primary contact", "contact_name email phone"), ("Referral", "sponsor"), ("Tax identification", "no_tax_id tax_id pan"), ("Enterprise status", "msme udyam"), ("Tax treaty", "treaty"),
+    ("Business identity", "entity_type entity_other legal_name trade_name started website"), ("Registered address", "address city postcode"), ("Goods and services", "supply supply_other handles_data security"),
+    ("Primary contact", "contact_name email phone"), ("Referral", "sponsor"), ("Tax identification", "country no_tax_id tax_id pan reg_number"), ("Enterprise status", "msme udyam"), ("Tax treaty", "treaty"),
     ("Account holder", "account_holder payee payee_reason"), ("Account details", "bank_country bank_country_reason bank_name bank_other bank_branch account_number bank_code"), ("Payment advice", "remit_email"), ("Reason for change", "change_reason"),
     ("Ownership and interests", "owners staff_link staff_name staff_relation"), ("Declarations", "d_true d_ban d_code"), ("Authorised signatory", "sign_name sign_role")]
 SECTION = {k: h for h, ks in SECTIONS for k in ks.split()}
@@ -77,7 +79,7 @@ def example(k, f):
     if k == "bank_code": return (f["bank_name"] if f["bank_name"] in banks.LISTED else "HDFC") + "0001234" if f["bank_country"] == "IN" else "ABCDGB2L"
     if k == "postcode": return "411001" if home(f) else ""
     if k == "phone": return "+91 20 5550 0100" if home(f) else ""
-    return {"pan": "ABCDE1234F", "udyam": "UDYAM-MH-26-0012345", "email": "name@company.com", "website": "www.company.com", "started": "2015", "staff_relation": "Spouse, parent, sibling", "trade_name": "If different from legal name"}.get(k, "")
+    return {"pan": "ABCDE1234F", "udyam": "UDYAM-MH-26-0012345", "email": "name@company.com", "website": "www.company.com", "started": "2015", "entity_other": "Trust, society, cooperative", "supply_other": "Packaging design, equipment on rent", "staff_relation": "Spouse, parent, sibling", "trade_name": "If different from legal name"}.get(k, "")
 
 
 DOCS = {  # slot: (name, what counts)
@@ -116,6 +118,8 @@ def fields(f, kind="new"):
     else:
         abroad, body = not home(f), f["entity_type"] in ("company", "firm")
         out = {k: "must" for k in ("country", "legal_name")} | {"trade_name": "good"} | {k: "must" for k in ("entity_type", "supply")}
+        if f["entity_type"] == "other" and "entity_other" in f: out["entity_other"] = "must"
+        if f["supply"] == "other" and "supply_other" in f: out["supply_other"] = "must"
         if body: out["reg_number"] = "must" if abroad else "good"
         out |= {k: "must" for k in ("address", "city", "postcode", "contact_name", "email", "phone")} | {k: "good" for k in ("website", "started", "sponsor")}
         if home(f): out["no_tax_id"] = "must"

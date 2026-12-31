@@ -28,6 +28,9 @@ def problems(r): return {k["id"] for s in r["stages"] for k in s["checks"] if k[
 def ids(r): return {k["id"]: k for s in r["stages"] for k in s["checks"]}
 def form(**k): return pipeline.clean_form(api.pack("01_clean")[0]) | k
 def status(checks, id): return next((x["status"] for x in checks if x["id"] == id), None)
+def around(c, form, files):
+    """An application that did not come through the form, to see that our own checks do not depend on it."""
+    c.get("/api/portal/home"); return get(c, api.start(c.cookies["ws"], form, {k: (n, b) for k, (n, b) in files.items()})["id"])
 def change_url(c, id): return "/api/portal/change/" + c.get(f"/api/team/vendors/{id}/link").json()["token"]
 def token(c, r): return store.get_run(c.cookies["ws"], r["id"])["token"]
 
@@ -70,7 +73,7 @@ def test_no_valid_identity_is_rejected_but_may_apply_again(c):
     assert "retry" not in problems(resend(c, "17_no_identity"))  # an honest second try is not held against them
 def test_typed_numbers_wrong_but_paper_right_is_not_a_rejection(c): f, d = api.pack("01_clean"); r = send(c, f | {"tax_id": "XX", "pan": "YY"}, d); assert r["status"] == "pending" and r["decision"]["waiting_on"] == "vendor"
 def test_no_gstin_needs_a_declaration_then_a_person(c):
-    f, d = api.pack("01_clean"); r = send(c, f | {"no_tax_id": "yes"}, {k: d[k] for k in ("pan", "bank")}); assert problems(r) == {"missing_document"}  # asked for the declaration first
+    f, d = api.pack("01_clean"); r = around(c, f | {"no_tax_id": "yes"}, {k: d[k] for k in ("pan", "bank")}); assert problems(r) == {"missing_document"}  # asked for the declaration first
     assert go(c, "v_no_gst")["decision"]["lead"] == "no_gstin"
 
 
@@ -126,13 +129,13 @@ def test_bank_change_always_needs_a_call(c):
 def test_second_submission_is_not_a_second_vendor(c): go(c, "01_clean"); r = resend(c, "01_clean"); assert r["decision"]["lead"] == "existing" and c.post(f"/api/team/submissions/{r['id']}/review", json={"action": "approve", "reason": "do it anyway", "confirmed": True}).status_code == 422
 def test_rejected_vendor_returning_with_a_new_account(c): go(c, "04_linked_to_blocked"); f, d = api.pack("04_linked_to_blocked"); assert "retry" in problems(send(c, f | {"account_number": "111122223333"}, d))
 def test_swapped_files_are_sorted_out(c): f, d = api.pack("01_clean"); r = send(c, f, {"tax": d["pan"], "pan": d["tax"], "bank": d["bank"]}); assert r["status"] == "approved" and "refiled" in ids(r)
-def test_empty_form(c): r = send(c, {}, {}); assert r["status"] == "rejected" and r["decision"]["lead"] == "no_identity"
+def test_empty_form(c): r = around(c, {}, {}); assert r["status"] == "rejected" and r["decision"]["lead"] == "no_identity"
 def test_broken_pdf(c): f, d = api.pack("01_clean"); assert problems(send(c, f, d | {"pan": ("p.pdf", b"%PDF-1.4 broken")})) == {"unreadable"}
 def test_not_a_document(c): assert c.post("/api/portal/submissions", data={"body": "{}"}, files={"tax": ("a.pdf", b"hi")}).status_code == 415
 def test_bad_json(c): assert c.post("/api/portal/submissions", content=b"{oops").status_code == 422
 def test_recheck_after_an_outage(c): r = go(c, "09_register_down"); assert r["can_recheck"]; c.post(f"/api/team/submissions/{r['id']}/recheck"); assert get(c, r["id"])["status"] == "approved"
 def test_isolation(c): r = go(c, "01_clean"); assert TestClient(app).get(f"/api/team/submissions/{r['id']}").status_code == 404
-def test_csv_cannot_run_formulas(c): send(c, {"legal_name": "=HYPERLINK(1)"}, {}); assert "'=HYPERLINK" in c.get("/api/team/export.csv").text
+def test_csv_cannot_run_formulas(c): around(c, {"legal_name": "=HYPERLINK(1)"}, {}); assert "'=HYPERLINK" in c.get("/api/team/export.csv").text
 
 
 def test_a_phone_photo_works(c):
@@ -227,7 +230,7 @@ NORTH = "Petworth Logistics North Pvt Ltd"
 def test_only_exact_names_pass(a, b, how): assert names.same_name(a, b) == how and names.matches(a, b) == (how == "exact")
 @pytest.mark.parametrize("cut,ok", [("FENNIMORE OFFICE FURNITURE PRIVATE L", True), ("FENNIMORE OFFICE FURNITURE", True), ("FENNIMORE OFFICE FURNIT", False), ("FENNIMORE OFFICE", False)])
 def test_shortened_bank_names(cut, ok): assert names.matches(cut, "Fennimore Office Furniture Pvt Ltd") == ok
-@pytest.mark.parametrize("k,v", [("phone", "00000000"), ("phone", "+91 12345"), ("address", "x"), ("city", "1"), ("contact_name", "1"), ("sign_role", "."), ("started", "2099"), ("website", "zzz"), ("reg_number", "HELLO"), ("account_number", "00000000"), ("legal_name", "\u0930\u093e\u092e \u0938\u094d\u091f\u0940\u0932")])
+@pytest.mark.parametrize("k,v", [("phone", "00000000"), ("phone", "+91 12345"), ("city", "1"), ("contact_name", "1"), ("sign_role", "."), ("started", "2099"), ("website", "zzz"), ("reg_number", "HELLO"), ("account_number", "00000000"), ("legal_name", "\u0930\u093e\u092e \u0938\u094d\u091f\u0940\u0932")])
 def test_implausible_answers(k, v): assert k in rules.format_problems(form(**{k: v}))
 def test_real_answers_are_not_refused(): assert not rules.format_problems(form(phone="079-26401234", reg_number="U21000MH2015PTC123456", website="https://brindle.example.com/about", started="2015")) and not rules.format_problems(form(phone="98200 12345"))
 def test_leading_zeros_do_not_hide_a_blocked_account(): f = form(account_number="0007012339911", bank_code="YESB0000991"); assert status(rules.check_known(f, store._csv("vendors.csv"), [], []), "blocked") == "reject"
@@ -373,3 +376,26 @@ def test_visitors_see_a_page_while_the_server_starts(monkeypatch):
         assert "loads by itself" in t.get("/team").text and t.get("/api/health").status_code == 503
         threading.Timer(0.5, lambda: setattr(serve, "_real", app)).start(); assert t.get("/api/portal/home").status_code == 200  # waits instead of failing
         assert t.get("/api/health").status_code == 200 and "portal.js" in t.get("/").text
+
+
+# ---- the vendor's form
+def plan(c, **f): return {x["key"]: x for x in c.post("/api/portal/plan", json={"form": f}).json()["fields"]}
+def test_country_comes_first_in_the_tax_step(c):
+    tax = lambda **f: [k for k, x in plan(c, **f).items() if x["step"] == "tax"]
+    assert tax() == ["country"] and tax(country="IN") == ["country", "no_tax_id", "tax_id", "pan", "msme"] and tax(country="BR") == ["country", "tax_id", "treaty"]
+    assert plan(c, postcode="SW1A 1AA")["postcode"]["problem"] is None and plan(c, postcode="SW1A 1AA", country="IN")["postcode"]["problem"]
+def test_every_country_can_be_chosen(c):
+    x = plan(c)["country"]["choices"]; assert len(x) > 200 and list(x)[0] == "IN" and list(x.values())[1:4] == ["Afghanistan", "Albania", "Algeria"] and x["TR"] == "T\u00fcrkiye"
+    assert I.valid_tax_id("BR", "12.345.678/0001-95") is None and I.valid_tax_id("BR", "1")
+    for k in I.COUNTRIES: assert plan(c, country=k, entity_type="company", tax_id="ABC12345")["tax_id"]["label"]
+def test_other_asks_what_it_is(c):
+    x = plan(c, entity_type="other", supply="other"); assert x["entity_other"]["need"] == x["supply_other"]["need"] == "must" and "entity_other" not in plan(c, entity_type="company", supply="goods")
+    f, d = api.pack("01_clean"); r = send(c, f | {"supply": "other", "supply_other": "Exhibition stands"}, d); assert r["status"] == "approved" and any(a["value"] == "Exhibition stands" for a in r["answers"])
+@pytest.mark.parametrize("a", ["12", "NN", "H-4", "Plot 7"])
+def test_any_address_is_accepted(c, a): f, d = api.pack("01_clean"); assert send(c, f | {"address": a}, d)["status"] == "approved"
+def test_incomplete_applications_cannot_be_submitted(c):
+    f, d = api.pack("01_clean"); post = lambda f, d: c.post("/api/portal/submissions", data={"body": json.dumps({"form": f})}, files=upload(d) or {"none": ("x", b"")}); n = len(c.get("/api/team/submissions").json()["runs"])
+    for form_, docs, word in ((f | {"phone": ""}, d, "Phone number"), (f | {"country": ""}, d, "Country"), (f | {"d_true": ""}, d, "declarations"), (f, {k: d[k] for k in ("tax", "pan")}, "proof of bank account"), ({}, {}, "Legal name")):
+        x = post(form_, docs); assert x.status_code == 422 and word in x.json()["detail"]
+    assert len(c.get("/api/team/submissions").json()["runs"]) == n
+def test_company_name_and_mail(c): x = c.get("/api/portal/policy").json(); assert x["buyer_name"] == "MTPL Private Limited" and x["contact_email"] == "shivam.ag9005@gmail.com" and not any("version" in k for k in x) and "errow" not in json.dumps(store.POLICY) + (store.ROOT / "data" / "seed.json").read_text()

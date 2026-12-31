@@ -17,8 +17,11 @@ _PIN = {"11": "07", "12": "06", "13": "06", "14": "03", "15": "03", "16": "03 04
         "27": "09", "28": "09", "30": "08", "31": "08", "32": "08", "33": "08", "34": "08", "36": "24 26", "37": "24", "38": "24", "39": "24 26", "40": "27 30", "41": "27", "42": "27", "43": "27", "44": "27",
         "45": "23", "46": "23", "47": "23", "48": "23", "49": "22", "50": "36", "51": "37", "52": "37", "53": "37 34", "56": "29", "57": "29", "58": "29", "59": "29", "60": "33 34", "61": "33", "62": "33", "63": "33", "64": "33",
         "67": "32 34", "68": "32 31", "69": "32", "70": "19", "71": "19", "72": "19", "73": "19 11", "74": "19 35", "75": "21", "76": "21", "77": "21", "78": "18", "79": "12 13 14 15 16 17", "80": "10", "81": "10 20", "82": "20 10", "83": "20", "84": "10", "85": "10"}
-ENTITY = {"company": "Private or public company", "firm": "Partnership or LLP", "proprietor": "Sole proprietor", "other": "Trust, society or other"}
+ENTITY = {"company": "Private or public company", "firm": "Partnership or LLP", "proprietor": "Sole proprietor", "other": "Other"}
 PAN_KIND = {"C": "company", "F": "firm", "P": "proprietor"}
+def _plain_key(s): return unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode().lower()
+
+
 COUNTRIES = {  # name, what the tax number is called, pattern, the pattern in words, what the company number is called
     "IN": ("India", "GSTIN", r"\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]", "15 characters, such as 27ABCDE1234F1Z5", "Company number (CIN or LLPIN)"),
     "GB": ("United Kingdom", "VAT number", r"GB(\d{9}|\d{12})", "GB followed by 9 or 12 digits", "Companies House number"),
@@ -32,7 +35,39 @@ COUNTRIES = {  # name, what the tax number is called, pattern, the pattern in wo
     "IE": ("Ireland", "VAT number", r"IE\d[0-9A-Z]\d{5}[A-Z]{1,2}", "IE followed by 8 or 9 characters", "CRO number"),
 }
 EU = {"DE", "FR", "NL", "IE"}
-BANK_COUNTRIES = {k: v[0] for k, v in COUNTRIES.items()} | {"HK": "Hong Kong", "CH": "Switzerland", "JP": "Japan", "CA": "Canada", "LU": "Luxembourg", "MU": "Mauritius", "MY": "Malaysia"}
+# Every other country is accepted too. We do not know the format of its tax numbers, so a reviewer checks those by hand.
+_REST = """
+    AF Afghanistan | AL Albania | DZ Algeria | AD Andorra | AO Angola | AG Antigua and Barbuda | AR Argentina | AM Armenia |
+    AU Australia | AT Austria | AZ Azerbaijan | BS Bahamas | BH Bahrain | BD Bangladesh | BB Barbados | BY Belarus |
+    BE Belgium | BZ Belize | BJ Benin | BM Bermuda | BT Bhutan | BO Bolivia | BA Bosnia and Herzegovina | BW Botswana |
+    BR Brazil | VG British Virgin Islands | BN Brunei | BG Bulgaria | BF Burkina Faso | BI Burundi | KH Cambodia | CM Cameroon |
+    CA Canada | CV Cape Verde | KY Cayman Islands | CF Central African Republic | TD Chad | CL Chile | CN China | CO Colombia |
+    KM Comoros | CG Congo | CD Congo, Democratic Republic | CR Costa Rica | CI Côte d'Ivoire | HR Croatia | CU Cuba | CY Cyprus |
+    CZ Czechia | DK Denmark | DJ Djibouti | DM Dominica | DO Dominican Republic | EC Ecuador | EG Egypt | SV El Salvador |
+    GQ Equatorial Guinea | ER Eritrea | EE Estonia | SZ Eswatini | ET Ethiopia | FJ Fiji | FI Finland | FR France |
+    GA Gabon | GM Gambia | GE Georgia | DE Germany | GH Ghana | GI Gibraltar | GR Greece | GD Grenada |
+    GT Guatemala | GG Guernsey | GN Guinea | GW Guinea-Bissau | GY Guyana | HT Haiti | HN Honduras | HK Hong Kong |
+    HU Hungary | IS Iceland | ID Indonesia | IR Iran | IQ Iraq | IE Ireland | IM Isle of Man | IL Israel |
+    IT Italy | JM Jamaica | JP Japan | JE Jersey | JO Jordan | KZ Kazakhstan | KE Kenya | KI Kiribati |
+    KP North Korea | KR South Korea | KW Kuwait | KG Kyrgyzstan | LA Laos | LV Latvia | LB Lebanon | LS Lesotho |
+    LR Liberia | LY Libya | LI Liechtenstein | LT Lithuania | LU Luxembourg | MO Macao | MG Madagascar | MW Malawi |
+    MY Malaysia | MV Maldives | ML Mali | MT Malta | MH Marshall Islands | MR Mauritania | MU Mauritius | MX Mexico |
+    FM Micronesia | MD Moldova | MC Monaco | MN Mongolia | ME Montenegro | MA Morocco | MZ Mozambique | MM Myanmar |
+    NA Namibia | NR Nauru | NP Nepal | NL Netherlands | NZ New Zealand | NI Nicaragua | NE Niger | NG Nigeria |
+    MK North Macedonia | NO Norway | OM Oman | PK Pakistan | PW Palau | PS Palestine | PA Panama | PG Papua New Guinea |
+    PY Paraguay | PE Peru | PH Philippines | PL Poland | PT Portugal | PR Puerto Rico | QA Qatar | RO Romania |
+    RU Russia | RW Rwanda | KN Saint Kitts and Nevis | LC Saint Lucia | VC Saint Vincent and the Grenadines | WS Samoa | SM San Marino | ST São Tomé and Príncipe |
+    SA Saudi Arabia | SN Senegal | RS Serbia | SC Seychelles | SL Sierra Leone | SG Singapore | SK Slovakia | SI Slovenia |
+    SB Solomon Islands | SO Somalia | ZA South Africa | SS South Sudan | ES Spain | LK Sri Lanka | SD Sudan | SR Suriname |
+    SE Sweden | CH Switzerland | SY Syria | TW Taiwan | TJ Tajikistan | TZ Tanzania | TH Thailand | TL Timor-Leste |
+    TG Togo | TO Tonga | TT Trinidad and Tobago | TN Tunisia | TR Türkiye | TM Turkmenistan | TV Tuvalu | UG Uganda |
+    UA Ukraine | AE United Arab Emirates | GB United Kingdom | US United States | UY Uruguay | UZ Uzbekistan | VU Vanuatu | VA Vatican City |
+    VE Venezuela | VN Vietnam | YE Yemen | ZM Zambia | ZW Zimbabwe
+"""
+for _c in sorted((x.strip() for x in _REST.replace("\n", " ").split("|")), key=lambda x: _plain_key(x[3:])):
+    COUNTRIES.setdefault(_c[:2], (_c[3:], "Tax registration number", r"[0-9A-Z]{4,20}", "4 to 20 letters and digits", "Company registration number"))
+COUNTRIES = {"IN": COUNTRIES["IN"]} | dict(sorted(((k, v) for k, v in COUNTRIES.items() if k != "IN"), key=lambda x: _plain_key(x[1][0])))
+BANK_COUNTRIES = {k: v[0] for k, v in COUNTRIES.items()}
 _A = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
 

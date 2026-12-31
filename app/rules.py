@@ -29,7 +29,7 @@ def check(id, title, status, detail, ask=None, fields=(), docs=(), **facts):
     return {"id": id, "title": title, "status": status, "detail": detail, "ask": ask, "fields": list(fields), "docs": list(docs), "facts": facts}
 
 
-def kind_name(k): return I.ENTITY.get(k, I.ENTITY["other"]).lower().replace("llp", "LLP")
+def kind_name(k): return I.ENTITY[k].lower().replace("llp", "LLP") if k in I.ENTITY and k != "other" else "another type of business"
 def doc(k): return DOCS[k][0]
 def Doc(k): return doc(k)[0].upper() + doc(k)[1:]
 def listed(xs): xs = list(xs); return xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + " and " + xs[-1]
@@ -47,8 +47,7 @@ def format_problems(f):
     if f["phone"] and (e := phone_problem(f)): p["phone"] = e
     letters = lambda k: len(re.findall(r"[^\W\d_]", f[k]))
     if f["legal_name"] and not I.has_latin(f["legal_name"]): p["legal_name"] = "Enter the name in English letters, as printed on your " + ("PAN." if home(f) else "registration certificate.")
-    if f["address"] and (letters("address") < 4 or len(f["address"]) < 8): p["address"] = "Enter the full address, with building and street or area."
-    for k in ("city", "contact_name", "sign_name", "sign_role", "owners", "staff_name", "bank_other", "bank_branch", "trade_name"):
+    for k in ("city", "contact_name", "sign_name", "sign_role", "owners", "staff_name", "bank_other", "bank_branch", "trade_name", "entity_other", "supply_other"):
         if f[k] and letters(k) < 2: p[k] = f"Enter a valid {label(k, f)[0].lower() + label(k, f)[1:]}." if k != "owners" else "Enter the full name of each owner."
     if f["started"] and not (re.fullmatch(r"\d{4}", f["started"]) and 1800 <= int(f["started"]) <= date.today().year): p["started"] = f"Enter a year up to {date.today().year}, such as 2015."
     if f["website"] and not re.fullmatch(r"(https?://)?([\w-]+\.)+[a-z]{2,}(/\S*)?", f["website"], re.I): p["website"] = f"{f['website']} is not a valid website address."
