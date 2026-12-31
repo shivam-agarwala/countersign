@@ -44,17 +44,27 @@ PRINCIPLES = [
     ("Information shared with the vendor", "The vendor is told what to correct. Details from the bank's records, or a match with another vendor or an employee, are not shared with them.", ["D17", "V09"]),
     ("Reviewer decisions", "The reviewer gives a reason for every decision, and it is saved with the application. If a payment could be at risk, the reviewer also confirms that the details were verified separately.", ["B01", "V17"]),
 ]
-SETTLED = [  # situation, how it ends, what we do and why
-    ("The GSTIN is wrong and the PAN is right", "vendor", "The PAN identifies the business, so the vendor is asked to correct the GSTIN.", ["C13"]),
-    ("The GSTIN and the PAN are both invalid", "rejected", "The business cannot be verified. The vendor can apply again with valid numbers.", ["C15"]),
-    ("The name differs by one letter or one word", "vendor", "It may be a typing mistake or a different business. The vendor is asked to correct it once. If it is still different, a reviewer decides.", ["D16"]),
-    ("Only the capital letters, full stops, M/s or Pvt Ltd are written differently", "approved", "It is treated as the same name.", ["A14"]),
-    ("The same name is used by an LLP and a private company", "us", "They are two separate legal entities, so the payment could go to the wrong business.", ["D15"]),
-    ("A sole proprietor is paid in their own name", "approved", "A sole proprietor and their business are the same person in law.", ["A03"]),
-    ("An owner is related to our employee and has declared it", "approved", "The application is decided on its documents. The employee is not involved in the decision.", ["A07"]),
-    ("An owner is related to our employee and has not declared it", "us", "Compliance checks whether there is a conflict of interest.", ["V09"]),
-    ("The vendor's bank is not on our list", "approved", "The vendor enters the bank and branch name. The IFSC must belong to a real branch.", ["A19"]),
-    ("An existing vendor changes its bank account", "us", "The change is confirmed by calling the phone number we already have on record.", ["B01"]),
+EDGES = [  # situation, how it ends, how it is handled, and the test vendors that prove it
+    ("GSTIN is wrong, PAN is right", "vendor", "The PAN identifies the business, so the vendor is asked to correct the GSTIN.", ["C13"]),
+    ("GSTIN and PAN are both invalid", "rejected", "The business cannot be verified. The vendor can apply again with valid numbers.", ["C15"]),
+    ("GSTIN and PAN belong to two different businesses", "vendor", "The vendor is asked for the numbers of the business that will invoice us.", ["D01"]),
+    ("GST certificate says active, but the registration is cancelled", "rejected", "The tax register is more up to date than the certificate, so the register is followed.", ["V14"]),
+    ("Wrong, expired or unreadable document", "vendor", "The vendor is told what was received and what to send instead.", ["C07", "C08", "C10"]),
+    ("Name differs by one letter or one word", "vendor", "The vendor is asked to correct it once. If it is still different, a reviewer decides.", ["D06", "D16", "D17"]),
+    ("Name differs only in capital letters, full stops, M/s or Pvt Ltd", "approved", "It is treated as the same name.", ["A14"]),
+    ("Same name, but one is an LLP and the other is a private company", "us", "They are two different legal entities, so Compliance contacts the company before any payment.", ["D15"]),
+    ("Company asks to be paid into a personal account", "us", "Compliance asks for an account in the name of the company.", ["D14"]),
+    ("Sole proprietor is paid in their own name", "approved", "A sole proprietor and their business are the same person in law.", ["A03"]),
+    ("Payment goes to a finance company or parent company", "us", "A signed letter and a confirmation by phone are required.", ["D19"]),
+    ("Real company's documents with someone else's bank account", "us", "The bank's records show a different name. No payment is made until the company has been contacted.", ["V17"]),
+    ("Blocked vendor applies again with the same PAN or bank account", "rejected", "The reason is recorded for Compliance and is not shared with the vendor.", ["V01", "V02"]),
+    ("Owner or phone number matches a blocked vendor", "us", "It may be a coincidence, so Compliance confirms it first.", ["V03", "V04"]),
+    ("Owner is related to our employee and has declared it", "approved", "The application is decided on its documents. The employee is not involved in the decision.", ["A07"]),
+    ("Owner is related to our employee and has not declared it", "us", "Compliance checks whether there is a conflict of interest.", ["V09", "V10"]),
+    ("Same business applies twice", "us", "One application is continued and the other is rejected.", ["V06"]),
+    ("Tax register or bank does not respond", "us", "The application is not approved until the details are confirmed.", ["V23"]),
+    ("Vendor's bank is not on our list", "approved", "The vendor enters the bank and branch name. The IFSC must belong to a real branch.", ["A19"]),
+    ("Existing vendor changes its bank account", "us", "The change is confirmed by calling the phone number already on record.", ["B01"]),
 ]
 def expected(c): return c["waiting"] or c["status"]
 def numbers(): return {c["id"]: c for c in CASES.values()}
@@ -82,7 +92,7 @@ def rules():
     for c in CASES.values():
         if c["lead"]: by.setdefault((expected(c), c["lead"]), []).append(c["id"])
     order = list(R.WORRIES); w = lambda i: R.WORRIES[i]; ends = lambda e: sorted((i for x, i in by if x == e), key=order.index); p = store.POLICY
-    return {"outcomes": OUTCOMES, "principles": [dict(zip(("title", "text", "cases"), x)) for x in PRINCIPLES], "settled": [dict(zip(("title", "end", "text", "cases"), x)) for x in SETTLED], "teams": TEAMS,
+    return {"outcomes": OUTCOMES, "principles": [dict(zip(("title", "text", "cases"), x)) for x in PRINCIPLES], "edges": [dict(zip(("title", "end", "text", "cases"), x)) for x in EDGES], "teams": TEAMS,
             "person": [{"title": w(i)[0], "owner": w(i)[1], "why": WHY[i], "action": NEXT.get(i) or w(i)[2], "cases": by["us", i]} for i in ends("us")],
             "vendor": [{"title": t, "items": [w(i)[0] for i in ends("vendor") if i in ids]} for t, ids in FIX],
             "documents": [{"name": Q.DOCS[s][0], "accepted": Q.DOCS[s][1], "who": x} for s, x in Q.WHO.items()],

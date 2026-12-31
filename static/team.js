@@ -197,7 +197,7 @@ async function rules(v) {
   main.innerHTML = `<h1>Rules</h1>
     <div class="outcomes">${r.outcomes.map(([k, xs]) => `<section class="${k}"><h2>${ENDS[k][1]}</h2>${list(xs)}</section>`).join("")}</div>
     <section class="section"><h2>General rules</h2><ul class="principles">${r.principles.map(p => `<li><h3>${esc(p.title)}</h3><p>${esc(p.text)}</p></li>`).join("")}</ul></section>
-    <section class="section"><h2>Common situations</h2>${table(["Situation", "Result", "Why"], r.settled.map(s => [`<b>${esc(s.title)}</b>`, end(s.end), esc(s.text)]), "ruled ended")}</section>
+    <section class="section"><h2>Edge cases</h2>${table(["Situation", "Result", "How it is handled"], r.edges.map(s => [`<b>${esc(s.title)}</b>`, end(s.end), esc(s.text)]), "ruled ended")}</section>
     ${[...r.teams].reverse().map(([t, d]) => `<section class="section"><h2>When ${t} decides</h2><p class="under">${esc(d)}</p>${table(["Situation", "Why a reviewer is needed", "What the reviewer does"], r.person.filter(x => x.owner === t).map(x => [`<b>${esc(x.title)}</b>`, esc(x.why), esc(x.action)]), "ruled three")}</section>`).join("")}
     <section class="section"><h2>What the vendor is asked to correct</h2><div class="why panel">${r.vendor.map(g => `<div><h3>${esc(g.title)}</h3>${list(g.items)}</div>`).join("")}</div></section>
     <div class="grid2"><section class="panel"><h2>Documents</h2><table class="fields">${r.documents.map(d => `<tr><th scope="row">${esc(cap(d.name))}</th><td>${esc(d.who)}</td></tr>`).join("")}</table></section><section class="panel"><h2>Limits</h2><table class="fields">${r.limits.map(([k, x]) => `<tr><th scope="row">${esc(k)}</th><td>${esc(x)}</td></tr>`).join("")}</table></section></div>`;

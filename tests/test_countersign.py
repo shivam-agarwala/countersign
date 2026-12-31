@@ -355,7 +355,7 @@ def test_faqs_cover_every_case_and_tell_the_truth():
     n, items = handbook.numbers(), [x for g in handbook.faqs()["groups"] for x in g["items"]]; assert sorted(i for x in items for i in x["cases"]) == sorted(n)
     assert all(handbook.expected(n[i]) == x["end"] for x in items for i in x["cases"]) and all(x["end"] is None or x["cases"] for x in items)
 def test_rules_page_matches_the_cases():
-    n, r = handbook.numbers(), handbook.rules(); assert all(i in n for x in r["principles"] + r["settled"] for i in x["cases"]) and all(x["action"] and x["why"] for x in r["person"]) and all(handbook.expected(n[i]) == x["end"] for x in r["settled"] for i in x["cases"])
+    n, r = handbook.numbers(), handbook.rules(); assert all(i in n for x in r["principles"] + r["edges"] for i in x["cases"]) and all(x["action"] and x["why"] for x in r["person"]) and all(handbook.expected(n[i]) == x["end"] for x in r["edges"] for i in x["cases"])
     assert sorted(i for x in r["person"] for i in x["cases"]) == sorted(i for i, c in n.items() if handbook.expected(c) == "us")
     assert {t for g in r["vendor"] for t in g["items"]} == {rules.WORRIES[c["lead"]][0] for c in n.values() if handbook.expected(c) == "vendor"}
 def test_process_page_has_every_stage(): assert [s["id"] for s in handbook.process()["stages"]] == [s[0] for s in pipeline.STAGES]
