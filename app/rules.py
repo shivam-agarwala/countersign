@@ -49,9 +49,6 @@ def format_problems(f):
     if f["legal_name"] and not I.has_latin(f["legal_name"]): p["legal_name"] = "Enter the name in English letters, as printed on your " + ("PAN." if home(f) else "registration certificate.")
     for k in ("city", "contact_name", "sign_name", "sign_role", "owners", "staff_name", "bank_other", "bank_branch", "trade_name", "entity_other", "supply_other"):
         if f[k] and letters(k) < 2: p[k] = f"Enter a valid {label(k, f)[0].lower() + label(k, f)[1:]}." if k != "owners" else "Enter the full name of each owner."
-    if f["started"] and not (re.fullmatch(r"\d{4}", f["started"]) and 1800 <= int(f["started"]) <= date.today().year): p["started"] = f"Enter a year up to {date.today().year}, such as 2015."
-    if f["website"] and not re.fullmatch(r"(https?://)?([\w-]+\.)+[a-z]{2,}(/\S*)?", f["website"], re.I): p["website"] = f"{f['website']} is not a valid website address."
-    if f["reg_number"] and home(f) and f["entity_type"] in ("company", "firm") and not re.fullmatch(r"[LUF]\d{5}[A-Z]{2}\d{4}[A-Z]{3}\d{6}|[A-Z]{3}-?\d{4}", f["reg_number"].upper().replace(" ", "")): p["reg_number"] = f"{f['reg_number']} is not a valid company number. A CIN has 21 characters and an LLPIN looks like AAB-1234."
     if f["udyam"] and not re.fullmatch(r"UDYAM-[A-Z]{2}-\d{2}-\d{7}", f["udyam"]): p["udyam"] = f"{f['udyam']} is not a valid Udyam number. It should look like UDYAM-MH-26-0012345."
     if f["bank_code"]:
         if f["bank_country"] == "IN" and not I.valid_ifsc(f["bank_code"]): p["bank_code"] = f"{f['bank_code']} is not a valid IFSC. It has 11 characters and the fifth is always zero."
@@ -366,7 +363,7 @@ WORRIES = {  # id: (headline, who settles it, what they do)
     "bank_bank_code": ("Bank code does not match",), "bank_holder": ("Account holder does not match",), "payee_letter": ("Letter names a different company",), "bank_invalid": ("The bank does not recognise this account",),
     "same_account": ("Account has not changed",), "state": ("GSTIN and address are in different states",), "msme": ("MSME details do not match",), "paper_name": ("Document issued to another business",),
     "rounds": ("Three unsuccessful submissions", "Procurement", ""), "outside_off": ("Manual verification required", "Procurement", "Look up the GSTIN on gst.gov.in, and confirm the account holder with the bank or a small test payment. Then approve."), "outside_down": ("External verification unavailable", "Procurement", "Run the checks again, or verify manually."),
-    "no_gstin": ("Vendor has no GSTIN", "Procurement", "Confirm the exemption, then approve."), "security": ("Data protection measures required", "Procurement", "Agree the required measures, then approve."),
+    "no_gstin": ("Vendor has no GSTIN", "Procurement", "Confirm the exemption, then approve."),
     "bank_change": ("Phone confirmation required", "Procurement", ""), "signoff": ("Manual sign-off required", "Procurement", ""),
 }
 PRIORITY = list(WORRIES)
@@ -380,7 +377,6 @@ def decide(f, checks, round_no, policy, kind="new", allowance=0):
         actions["bank_change"] = f"Call {f['legal_name']} on {f['_old']['phone']}, the number we had before this request. Not one from the request."
         checks.append(check("bank_change", "Phone confirmation", "person", f"The documents and bank record agree. Confirmation by phone on {f['_old']['phone']}, the number on file, is required for every change of bank account."))
     if kind == "new" and clean:
-        if f["handles_data"] == "yes" and f["security"] == "none": checks.append(check("security", "Data protection", "person", "The vendor will handle personal data and has no security policy."))
         if not home(f): actions["signoff"] = "Confirm the company on its national register, then approve."; checks.append(check("signoff", "Vendor outside India", "person", "All available checks passed. The bank account must be confirmed manually for vendors outside India."))
     if pick("vendor") and round_no >= policy["max_rounds"] + allowance:
         actions["rounds"] = f"Call {f['contact_name'] or 'the vendor'} on {f['phone'] or 'the number given'}, then ask again if needed."

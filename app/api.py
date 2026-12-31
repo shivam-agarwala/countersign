@@ -5,7 +5,7 @@ There are two sides. "portal" is what a vendor can ask for: the form, and their 
 a vendor by accident."""
 import csv, io, json, re, secrets, time
 from datetime import datetime, timezone
-from . import access, analytics, banks, external, handbook, identity, pipeline, questions as Q, rules, store, watchlist
+from . import access, analytics, banks, external, handbook, identity, mail, pipeline, questions as Q, rules, store, watchlist
 from . import reader
 from .extract import extract, provider
 from .testpacks import CASES, GROUPS, result
@@ -75,6 +75,11 @@ def whole(form, files, kind="new"):
     if gone: raise Refused(422, f"Please complete: {rules.listed(list(dict.fromkeys(gone)))}.")
 
 
+def untouched(key, form, files):
+    was, docs = pack(key); blank = lambda f: {k: v for k, v in pipeline.clean_form(f).items() if v}
+    return blank(form) == blank(was) and {store.sha(c) for _, c in files.values()} == {store.sha(c) for _, c in docs.values()}
+
+
 def connections():
     return {"reader": {"on": bool(provider()), "name": {"gemini": "Gemini", "claude": "Claude"}.get(provider(), "Built-in reader")}, "india": {"on": external.configured(), "name": external.source_name(), "test": external.mode() == "sandbox"},
             "sanctions": watchlist.info(), "branches": banks.COUNT, "storage": store.db.e.keeps}
@@ -106,9 +111,13 @@ def plan(ws, b, files):
     if f["bank_country"] == "IN" and identity.valid_ifsc(f["bank_code"]) and "bank_code" not in bad:
         if b_ := banks.branch(f["bank_code"]): notes["bank_code"] = banks.describe(b_)
         else: warn["bank_code"] = "No bank branch has this IFSC. Please copy it again from your cheque book or passbook."
+    if f["email"] and "email" not in bad:
+        if m := mail.meant(f["email"]): warn["email"] = f"Did you mean {m}?"
+        elif (ok := mail.receives(f["email"])) is False: bad["email"] = f"{f['email'].split('@')[-1]} does not receive email. Please check the spelling."
+        elif ok: notes["email"] = "This address can receive email"
     if not chosen: bad.pop("postcode", None); notes.pop("postcode", None)
     groups = lambda k: banks.GROUPS + [["Any other bank", [["other", banks.CHOICES["other"]]]]] if k == "bank_name" else None
-    spec = lambda k, need: {"key": k, "need": need, "step": Q.FIELDS[k][0], "section": Q.SECTION[k], "label": Q.label(k, f) if chosen else Q.FIELDS[k][1], "help": Q.FIELDS[k][2], "example": Q.example(k, f) if chosen or k != "postcode" else "", "choices": Q.FIELDS[k][3], "groups": groups(k), "suggest": k == "bank_other" and f["bank_country"] == "IN", "problem": bad.get(k), "warning": warn.get(k)}
+    spec = lambda k, need: {"key": k, "need": need, "step": Q.FIELDS[k][0], "section": Q.SECTION[k], "label": Q.label(k, f) if chosen else Q.FIELDS[k][1], "help": Q.FIELDS[k][2], "example": Q.example(k, f) if chosen or k != "postcode" else "", "choices": Q.FIELDS[k][3], "groups": groups(k), "checked": Q.checked(k, f, chosen), "suggest": k == "bank_other" and f["bank_country"] == "IN", "problem": bad.get(k), "warning": warn.get(k)}
     return {"fields": [spec(k, n) for k, n in Q.fields(f, kind).items() if chosen or k == "country" or Q.FIELDS[k][0] != "tax"], "documents": [{"slot": s, "need": n, "why": w, "label": Q.DOCS[s][0], "help": Q.DOCS[s][1]} for s, (n, w) in Q.documents(f, kind).items()],
             "notes": notes, "suggest_pan": suggest, "country": f["country"] if chosen else "", "name": f["legal_name"]}
 
@@ -158,7 +167,9 @@ def submit(ws, b, files):
     if key:
         try: store.clear_case(ws, key)
         except ValueError as e: raise Refused(409, str(e))
-    whole(b.get("form") or {}, files); return start(ws, b.get("form") or {}, files, sample=key)
+    whole(b.get("form") or {}, files)
+    if key and not untouched(key, b.get("form") or {}, files): key = None  # a test vendor with changed answers is a new application, and has no expected result
+    return start(ws, b.get("form") or {}, files, sample=key)
 
 
 @route("POST", "identify", "portal")
@@ -283,7 +294,14 @@ def recheck(ws, b, f, id):
 
 
 @route("GET", "vendors")
-def vendors(ws, b, f): return {"vendors": store.vendors(ws)}
+def vendors(ws, b, f):
+    """Everyone who is a vendor, and everyone who has applied and is not one yet. A number is given on approval."""
+    seen, applied = {v["tax_id"] or v["pan"] for v in store.vendors(ws)}, []
+    for r in store.list_runs(ws):
+        x = r["form"]; who = x["tax_id"] or x["pan"] or r["id"]
+        if r["kind"] != "new" or r["status"] == "approved" or who in seen: continue
+        seen.add(who); applied.append({k: x[k] for k in ("legal_name", "tax_id", "pan", "account_number", "phone")} | {k: brief(r)[k] for k in ("id", "ref", "status", "waiting_on", "headline")})
+    return {"vendors": store.vendors(ws), "applied": applied}
 
 
 @route("GET", "vendors/{id}")
@@ -358,13 +376,11 @@ def me(ws, b, f): return {"name": pipeline.acting.get(), "sign_in": access.neede
 
 
 @route("GET", "process")
-def process(ws, b, f): return handbook.process() | {"figures": analytics.figures(store.list_runs(ws))}
+def process(ws, b, f): return handbook.process()
 
 
 @route("GET", "analytics")
-def get_analytics(ws, b, f):
-    runs = store.list_runs(ws)
-    return {"all": analytics.figures(runs), "vendors": analytics.figures([r for r in runs if not r["sample"]]), "tests": analytics.figures([r for r in runs if r["sample"]])}
+def get_analytics(ws, b, f): return analytics.figures(store.list_runs(ws))
 
 
 @route("GET", "rules")

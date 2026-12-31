@@ -1,68 +1,91 @@
 """What the team can read about how applications are handled: the process, the rules and the questions people ask.
 
-Every answer names the test vendors that show it, and the automated tests check that each of them ends the way the answer
-says. If a rule changes and this page does not, a test fails."""
+Every rule and answer names the test vendors that prove it. The numbers are not shown on the pages. The automated tests use
+them to check that each vendor really ends the way the page says, so if a rule changes and the page does not, a test fails."""
 from . import pipeline, questions as Q, rules as R, store
 from .testpacks import CASES
 
-# stage: (what is checked, what happens if something is wrong, what it is compared with)
+# stage: (what the system does, what is checked, what happens if something is wrong)
 STAGE = {
-    "form": ("Every required answer is present and looks real: tax numbers, IFSC, phone and email.", "The vendor is asked to correct it.", "The form"),
-    "read": ("Each file is opened, read and recognised. Scans and photographs are read as well. The AI reader is used only when the built-in reader is unsure, and each value it returns must be found on the page.", "The vendor is asked for the right document or a clearer copy.", "The documents"),
-    "identity": ("The PAN inside the GSTIN, the type of business and the state all agree.", "The vendor is asked which one is right. With no valid GSTIN or PAN at all, the application is rejected.", "GSTIN, PAN and PIN code"),
-    "compare": ("Names and numbers on the form match every document. Documents are in date, and the tax registration is active.", "The vendor is asked to correct the form or send the right document. A cancelled registration is rejected.", "Form and documents"),
-    "bank": ("The account is in the vendor's own name, matches the proof of account, and the branch exists.", "A slip goes back to the vendor. Somebody else's account goes to a reviewer.", "Proof of account and bank branch list"),
-    "known": ("The vendor, its owners, its phone and its account are looked up among our vendors, blocked vendors and employees.", "The PAN, tax number or account of a blocked vendor is rejected. Any other link goes to a reviewer.", "Vendor list and staff records"),
-    "outside": ("The tax register, the bank and the sanctions lists confirm the details. This runs only once everything before it is in order.", "A reviewer decides, except for a cancelled registration, which is rejected, and slips, which go back to the vendor.", "Tax register, bank and sanctions lists"),
-    "decide": ("The most serious finding decides the status. With none, the vendor is approved.", "", "All findings together"),
+    "form": ("Checks the form", "Every required answer is present and looks real: tax numbers, IFSC, phone and email.", "The vendor is asked to correct it."),
+    "read": ("Reads the documents", "Each file is opened, read and recognised, scans and photographs included. AI reads a page only when the built-in reader is unsure.", "The vendor is asked for the right document or a clearer copy."),
+    "identity": ("Confirms the tax identity", "The PAN inside the GSTIN, the type of business and the state all agree.", "The vendor is asked which one is right. With no valid GSTIN or PAN at all, the application is rejected."),
+    "compare": ("Compares the form and documents", "Names and numbers on the form match every document. Documents are in date, and the tax registration is active.", "The vendor corrects the form or sends the right document. A cancelled registration is rejected."),
+    "bank": ("Checks the bank account", "The account is in the vendor's own name, matches the proof of account, and the branch exists.", "A slip goes back to the vendor. Somebody else's account goes to a reviewer."),
+    "known": ("Searches our own records", "The vendor, its owners, phone and account are compared with our vendors, blocked vendors and employees.", "The PAN, tax number or account of a blocked vendor is rejected. Any other link goes to a reviewer."),
+    "outside": ("Confirms with outside records", "The tax register, the bank and the sanctions lists confirm the details.", "A reviewer decides. A cancelled registration is rejected, and a slip goes back to the vendor."),
+    "decide": ("Decides", "Everything found so far. The most serious finding decides the status.", "With nothing open, the vendor is approved."),
 }
+# Why a person and not a rule. (when, why it cannot be automatic, examples)
+PERSON = [
+    ("Money could reach the wrong account", "A payment is hard to get back once it is sent. Somebody confirms the account by phone before the first one.", ["The bank has the account under another name", "Payment goes to a finance or parent company", "Two vendors use one account", "An existing vendor changes its account"]),
+    ("A link may be innocent", "Names repeat and phones are shared. A match is a reason to look, not proof. Only a person can tell a coincidence from fraud.", ["An owner or phone also belongs to a blocked vendor", "An employee may be behind the vendor", "A name is on a sanctions list", "A rejected applicant applies again"]),
+    ("Nobody outside has confirmed it", "No answer is not a yes. Approving on papers alone would trust the one thing a fraudster can prepare.", ["The tax register or the bank does not answer", "The GSTIN is not on the register", "The business has no GSTIN", "The vendor is outside India"]),
+    ("The vendor is stuck", "Another automatic message will not help. A phone call will.", ["Three submissions with something still open", "A name still differs after the vendor was asked"]),
+]
+TEAMS = [("Procurement", "Decides when something has to be confirmed or an exception approved: a missing confirmation, a payment to another company, an overseas vendor."), ("Compliance", "Decides when there may be fraud or a conflict of interest: a different account holder, a link to a blocked vendor or an employee, a sanctions match.")]
 
 
-def process(): return {"stages": [{"id": i, "title": t, "group": g} | dict(zip(("checks", "wrong", "source"), STAGE[i])) for i, t, g in pipeline.STAGES], "tries": store.POLICY["max_rounds"], "review_days": store.POLICY["review_days"]}
+def process(): return {"stages": [{"id": i, "group": g} | dict(zip(("title", "checks", "wrong"), STAGE[i])) for i, _, g in pipeline.STAGES], "person": [dict(zip(("when", "why", "examples"), x)) for x in PERSON], "teams": TEAMS}
 
 
-# ---------------------------------------------------------------- rules. C["D17"] is a test vendor.
+# ---------------------------------------------------------------- rules. The last item of each is the test vendors that prove it.
+OUTCOMES = [
+    ("approved", ["Every required answer and document is present", "Every name and number agrees across the form and the documents", "The tax register, the bank and the sanctions lists confirm it"]),
+    ("vendor", ["A detail or document is wrong, unclear or out of date", "The vendor can put it right without our help", "Everything is asked in one message, and all checks run again on the reply"]),
+    ("us", ["Money could reach the wrong account", "There may be a link to a blocked vendor, an employee or a sanctions list", "Nobody outside could confirm the details"]),
+    ("rejected", ["GSTIN and PAN are both invalid", "The tax registration is cancelled or suspended", "The PAN, tax number or bank account belongs to a blocked vendor"]),
+]
 PRINCIPLES = [
-    ("Doubt never becomes approval", "An application is approved only when nothing is open. Anything unclear goes to the vendor or to a reviewer.", ["D17", "V20"]),
-    ("No answer is not a yes", "If the tax register or the bank does not reply, the application waits. It is never approved on the documents alone.", ["V23", "V24"]),
-    ("Fixed rules decide", "AI may read a document. It never decides, and a value it cannot point to on the page is not used.", ["A17"]),
-    ("Ask once, for everything", "The vendor receives one message with every item to correct. The rest of the application is kept, and all checks run again on the reply.", ["D24"]),
-    ("Reject only on facts", "Rejection is automatic only for no valid tax identity, an inactive tax registration, or the tax number, PAN or account of a blocked vendor.", ["C15", "V01", "V13"]),
-    ("Pay the vendor, nobody else", "The account must be in the vendor's own name. Payment to a finance or group company needs a signed letter and a phone call.", ["D14", "D19"]),
-    ("Never tip off", "The vendor is not told what the bank's record says, or that a link to a blocked vendor or an employee was found.", ["D17", "V09"]),
-    ("A person must give a reason", "Every manual decision is recorded with a name and a reason. Risky ones also need independent confirmation.", ["B01", "V17"]),
+    ("Doubt never becomes approval", "An application is approved only when nothing is open.", ["D17", "V20"]),
+    ("No answer is not a yes", "If the tax register or the bank does not reply, the application waits.", ["V23", "V24"]),
+    ("Fixed rules decide, not AI", "AI may read a document. It never decides, and a value it cannot point to on the page is not used.", ["A17"]),
+    ("Pay the vendor, nobody else", "The account must be in the vendor's own name. Any exception needs a signed letter and a phone call.", ["D14", "D19"]),
+    ("Never tip off", "The vendor is not told what the bank's record says, or that a link to somebody was found.", ["D17", "V09"]),
+    ("A person must give a reason", "Every manual decision is recorded with a name and a reason. Where money is at risk, the reviewer also confirms that it was verified independently.", ["B01", "V17"]),
 ]
-SETTLED = [
-    ("GSTIN wrong, PAN right", "Ask the vendor to correct the GSTIN.", ["C13"]),
-    ("GSTIN and PAN both invalid", "Reject. The vendor may apply again with a valid number.", ["C15"]),
-    ("Owner related to an employee, declared", "Decide on the documents as usual. The employee takes no part in decisions about the vendor.", ["A07"]),
-    ("Relationship with an employee, not declared", "Compliance reviews it.", ["V09", "V12"]),
-    ("Name differs by a letter or a word", "Ask the vendor once. If the difference remains, a reviewer decides.", ["D16", "D18"]),
-    ("Only capitals, M/s, full stops or the short form of Pvt Ltd differ", "Treated as the same name.", ["A14"]),
-    ("Same name, different kind of business", "Treated as a different business. An LLP and a private company are two entities.", ["D15"]),
-    ("Sole proprietor", "May be paid in their own name or their trade name.", ["A03"]),
-    ("Bank not on the list", "The vendor enters the bank and branch. The IFSC must still belong to a real branch.", ["A19"]),
-    ("Existing vendor changes bank account", "Always confirmed by phone, on the number already on record.", ["B01"]),
+SETTLED = [  # situation, how it ends, what we do and why
+    ("GSTIN is wrong, PAN is right", "vendor", "The PAN identifies the business, so this is treated as a typing mistake.", ["C13"]),
+    ("GSTIN and PAN are both invalid", "rejected", "There is no business to verify. The vendor may apply again.", ["C15"]),
+    ("Name differs by one letter or one word", "vendor", "It may be a slip or another business. We ask once. If the difference remains, a reviewer decides.", ["D16"]),
+    ("Only capitals, M/s, full stops or Pvt Ltd differ", "approved", "Treated as the same name.", ["A14"]),
+    ("Same name, but an LLP and a private company", "us", "They are two legal entities, so the money could reach somebody else.", ["D15"]),
+    ("Sole proprietor is paid in their own name", "approved", "The owner and the business are the same person in law.", ["A03"]),
+    ("Owner is related to an employee and says so", "approved", "Judged on its documents. The employee takes no part in decisions about this vendor.", ["A07"]),
+    ("Owner is related to an employee and does not say so", "us", "Compliance looks into the conflict of interest.", ["V09"]),
+    ("Bank is not on our list", "approved", "The vendor enters the bank and branch. The IFSC must still belong to a real branch.", ["A19"]),
+    ("Existing vendor changes its bank account", "us", "Always confirmed by phone, on the number already on record.", ["B01"]),
 ]
-_END = {"approved": "approved", "vendor": "vendor", "us": "us", "rejected": "rejected"}
 def expected(c): return c["waiting"] or c["status"]
 def numbers(): return {c["id"]: c for c in CASES.values()}
 
 
-NEXT = {"bank_change": "Call the number already on record, never one from the request.", "signoff": "Confirm the company on its national register and the account with the vendor, then approve.", "rounds": "Call the vendor, then ask again if needed."}  # decided case by case in the rules, so said here in general
+WHY = {  # what a reviewer settles: why it cannot be decided automatically
+    "sanctions": "Many people share a name. Only a person can compare the birth date and address.", "existing": "A second record could lead to paying twice.", "retry": "Only the rejected detail may have been changed.",
+    "shared_account": "It may be one group of companies, or fraud.", "blocked_owner": "Names repeat, so it may be a different person.", "blocked_phone": "Phones are shared and reassigned, so this alone proves nothing.",
+    "staff": "It may be a conflict of interest, or a coincidence.", "holder": "Money would go to somebody other than the vendor.", "near_name": "The vendor was asked and the difference is still there.",
+    "bank_real_name": "The papers and the bank disagree about who would be paid.", "bank_blocked": "The bank does not accept payments to this account.", "bank_no_name": "Nobody has confirmed who would be paid.",
+    "register_name": "Somebody may be using another company's number.", "register_missing": "The certificate may be false, or the register may be behind.", "bank_country": "Common in groups of companies, and also in fraud.",
+    "third_party": "The money goes to another company, so both sides must agree to it.", "traceable": "A value was read that cannot be seen on the page.", "rounds": "Another message will not help. A phone call will.",
+    "outside_off": "Nobody outside has confirmed these details yet.", "outside_down": "No answer is not a yes.", "no_gstin": "There is no register that can confirm the exemption.",
+    "bank_change": "A false request to change an account is a common way to steal a payment.", "signoff": "Bank accounts outside India cannot be confirmed automatically.",
+}
+NEXT = {"bank_change": "Call the number already on record, never one from the request.", "signoff": "Confirm the company on its national register and the account with the vendor, then approve.", "rounds": "Call the vendor, then ask again if needed.", "near_name": "Confirm the exact name with the bank or by phone. Approve only if it is the same business."}  # decided case by case in the rules, so said here in general
+FIX = [  # what goes back to the vendor, in the vendor's order
+    ("On the form", {"complete", "format", "branch", "state", "identity", "entity", "same_account"}), ("With a document", {"missing_document", "wrong_document", "unreadable", "expired", "holder_missing", "paper_name", "payee_letter"}),
+    ("Form and documents differ", {"tax_number", "tax_name", "pan_number", "pan_name", "bank_account_number", "bank_bank_code", "bank_holder", "msme", "near_name", "bank_invalid"})]
 
 
 def rules():
-    """The table of reasons is built from the rules themselves and the case that ends in each one."""
+    """The reasons come from the rules themselves and from the test vendor that ends in each one."""
     by = {}
     for c in CASES.values():
         if c["lead"]: by.setdefault((expected(c), c["lead"]), []).append(c["id"])
-    order = list(R.WORRIES); rows = {k: [] for k in ("rejected", "us", "vendor")}
-    for (end, lead), ids in sorted(by.items(), key=lambda x: order.index(x[0][1])):
-        w = R.WORRIES[lead]; rows[end].append({"title": w[0], "owner": w[1] if len(w) > 1 else "Vendor", "action": (w[2] if len(w) > 2 else "") or NEXT.get(lead, ""), "cases": ids})
-    p = store.POLICY
-    return {"principles": [dict(zip(("title", "text", "cases"), x)) for x in PRINCIPLES], "settled": [dict(zip(("title", "text", "cases"), x)) for x in SETTLED], "reasons": rows,
-            "documents": [{"name": Q.DOCS[s][0], "accepted": Q.DOCS[s][1], "who": w} for s, w in Q.WHO.items()],
+    order = list(R.WORRIES); w = lambda i: R.WORRIES[i]; ends = lambda e: sorted((i for x, i in by if x == e), key=order.index); p = store.POLICY
+    return {"outcomes": OUTCOMES, "principles": [dict(zip(("title", "text", "cases"), x)) for x in PRINCIPLES], "settled": [dict(zip(("title", "end", "text", "cases"), x)) for x in SETTLED], "teams": TEAMS,
+            "person": [{"title": w(i)[0], "owner": w(i)[1], "why": WHY[i], "action": NEXT.get(i) or w(i)[2], "cases": by["us", i]} for i in ends("us")],
+            "vendor": [{"title": t, "items": [w(i)[0] for i in ends("vendor") if i in ids]} for t, ids in FIX],
+            "documents": [{"name": Q.DOCS[s][0], "accepted": Q.DOCS[s][1], "who": x} for s, x in Q.WHO.items()],
             "limits": [("Submissions before we call the vendor", p["max_rounds"]), ("Reminder to the vendor", f"after {p['remind_after_days']} days"), ("Our reply when under review", f"within {p['review_days']} working days"), ("Pages per file", p["max_pages"]), ("File size", "10 MB"), ("Notice before a document expires", "30 days")]}
 
 
@@ -85,9 +108,9 @@ FAQ = {
     ],
     "Something is missing or invalid": [
         ("What if required answers or declarations are left out?", "The form cannot be submitted without them. The same check runs again on our side, so an incomplete application is never approved.", "vendor", ["C01", "C04"]),
-        ("What if somebody types nonsense to get past the form?", "Phone numbers, emails, years and names are checked for being plausible, not only for being filled in.", "vendor", ["C02", "C20"]),
+        ("What if somebody types nonsense to get past the form?", "A phone number must be complete, a name must have letters, and the email domain must be able to receive email.", "vendor", ["C02"]),
         ("What if the name is typed in Hindi?", "The vendor is asked for the name in English letters, as printed on the PAN, because that is what the tax register and the bank compare with.", "vendor", ["C03"]),
-        ("What if a required document is not attached?", "The form cannot be submitted without it, and the same check runs again on our side. Which documents are required depends on what they supply and where they are registered.", "vendor", ["C05", "C06", "C21", "C22", "C25"]),
+        ("What if a required document is not attached?", "The form cannot be submitted without it, and the same check runs again on our side. Which documents are required depends on what they supply and where they are registered.", "vendor", ["C05", "C06", "C20", "C21", "C24"]),
         ("What if the wrong document is attached?", "The vendor is told which document arrived and which one is needed.", "vendor", ["C07"]),
         ("What if a scan cannot be read, or the file has a password?", "The vendor is asked for a clearer or unlocked copy. We never guess at what a page says.", "vendor", ["C08", "C09"]),
         ("What if a licence or registration has expired?", "The vendor is asked for the current one. Documents that expire within 30 days are accepted and noted.", "vendor", ["C10", "C11"]),
@@ -95,8 +118,8 @@ FAQ = {
         ("What if only one of GSTIN and PAN is wrong?", "The valid one identifies the business, so this is treated as a typing mistake.", "vendor", ["C13", "C14"]),
         ("What if neither is valid?", "The application is rejected, because there is no business to verify. The vendor may apply again with a valid number.", "rejected", ["C15"]),
         ("What if the IFSC is mistyped, belongs to another bank or no longer exists?", "The IFSC is checked against the bank selected and a list of Indian branches. Old codes of merged banks are recognised, and the vendor is told which bank to look for.", "vendor", ["C16", "C17", "C18", "C19"]),
-        ("Are tax and account numbers from other countries checked?", "Yes, against the format of that country. An IBAN has check digits, so a single wrong character is noticed.", "vendor", ["C23", "C24"]),
-        ("What if the vendor keeps sending the wrong thing?", "After three submissions we stop asking and somebody calls them.", "us", ["C26"]),
+        ("Are tax and account numbers from other countries checked?", "Yes, against the format of that country. An IBAN has check digits, so a single wrong character is noticed.", "vendor", ["C22", "C23"]),
+        ("What if the vendor keeps sending the wrong thing?", "After three submissions we stop asking and somebody calls them.", "us", ["C25"]),
     ],
     "The details do not agree": [
         ("What if the GSTIN and the PAN are both real but belong to two businesses?", "Characters 3 to 12 of a GSTIN are the PAN, so this shows immediately. The vendor is asked for the numbers of the business that will invoice us.", "vendor", ["D01"]),
@@ -104,15 +127,15 @@ FAQ = {
         ("What if the GSTIN is for one state and the address is in another?", "The vendor is asked for the GSTIN of the place they will supply from.", "vendor", ["D03"]),
         ("What if a number on the form differs from the document?", "Both values are shown to the vendor, who corrects the form or sends the right document.", "vendor", ["D04", "D08", "D10", "D11", "D12"]),
         ("What if a name is spelt slightly differently?", "Even one letter is returned to the vendor. A small difference may be a slip or may be another business, and we do not guess.", "vendor", ["D06", "D07", "D16"]),
-        ("What if a document belongs to a different business?", "The vendor is told whose document it is and asked for their own.", "vendor", ["D05", "D09", "D23"]),
+        ("What if a document belongs to a different business?", "The vendor is told whose document it is and asked for their own.", "vendor", ["D05", "D09", "D22"]),
         ("All the papers agree, but the bank's record differs by one word. What then?", "The vendor is asked to re-enter the details carefully. They are not told what the bank's record says, because that would help somebody who is trying to deceive us.", "vendor", ["D17"]),
         ("What if the name still differs after the vendor replies?", "It goes to a reviewer, who confirms with the bank or by phone before deciding.", "us", ["D18"]),
         ("Can a company be paid into a director's personal account?", "Not automatically. A reviewer asks for an account in the company's name or for evidence.", "us", ["D13", "D14"]),
         ("Ashwell Provisions LLP and Ashwell Provisions Pvt Ltd. Are they the same?", "No. They are two legal entities, so this goes to a reviewer.", "us", ["D15"]),
-        ("Can we pay a finance company or a parent company instead?", "Yes, with a signed letter that names the same company as the account, and after a phone call.", "us", ["D19", "D20"]),
-        ("What if the letter names somebody else?", "The vendor is asked for a letter and an account that agree.", "vendor", ["D21"]),
-        ("What if the bank account is in another country?", "Compliance assesses the reason. It is common in groups of companies, and also in fraud.", "us", ["D22"]),
-        ("What if several things are wrong at once?", "The vendor receives one message with all of them.", "vendor", ["D24"]),
+        ("Can we pay a finance company or a parent company instead?", "Yes, with a signed letter that names the same company as the account, and after a phone call.", "us", ["D19"]),
+        ("What if the letter names somebody else?", "The vendor is asked for a letter and an account that agree.", "vendor", ["D20"]),
+        ("What if the bank account is in another country?", "Compliance assesses the reason. It is common in groups of companies, and also in fraud.", "us", ["D21"]),
+        ("What if several things are wrong at once?", "The vendor receives one message with all of them.", "vendor", ["D23"]),
     ],
     "The papers are fine, but the records disagree": [
         ("What if a blocked vendor comes back under a new name?", "If the PAN, the tax number or the bank account is the same, the application is rejected. The reason stays with Compliance.", "rejected", ["V01", "V02"]),
@@ -130,8 +153,7 @@ FAQ = {
         ("What if the tax register or the bank does not answer?", "The application waits. A reviewer can repeat the checks when the service is back.", "us", ["V23"]),
         ("What happens while no verification service is connected?", "Every new Indian vendor goes to a reviewer, who confirms the GSTIN and the account holder by hand.", "us", ["V24"]),
         ("Can a business without GST register?", "Yes, with a signed declaration. A reviewer confirms the exemption.", "us", ["V25"]),
-        ("What if the vendor will handle personal data?", "A security policy is expected. Without one, the measures are agreed before approval.", "us", ["V26"]),
-        ("Can overseas vendors be approved automatically?", "No. Bank accounts outside India cannot be confirmed automatically, so a person signs off.", "us", ["V27", "V28"]),
+        ("Can overseas vendors be approved automatically?", "No. Bank accounts outside India cannot be confirmed automatically, so a person signs off.", "us", ["V26", "V27"]),
     ],
     "Bank account changes": [
         ("Everything matches. Why is a phone call still needed?", "A request to change a bank account is a common way to steal a payment. We call the number already on record, never one from the request.", "us", ["B01"]),

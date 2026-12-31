@@ -74,7 +74,7 @@ Records and uploaded files are kept in SQLite under `var/`. For hosting, set `DA
 
 ## Test vendors
 
-103 scenarios cover every outcome the checks can reach. Run them from the Test vendors page, or with:
+100 test vendors cover every outcome the checks can reach. Run them from the Test vendors page, or with:
 
     pip install -r requirements-dev.txt
     pytest -q

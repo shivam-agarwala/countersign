@@ -7,7 +7,7 @@ for k in ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "CASHFREE_CLIENT_ID", "CASHFREE
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import httpx, pytest
 from fastapi.testclient import TestClient
-from app import access, analytics, api, banks, external, extract, handbook, identity as I, names, pipeline, questions as Q, rules, store, watchlist
+from app import access, analytics, api, banks, external, extract, handbook, identity as I, mail, names, pipeline, questions as Q, rules, store, watchlist
 from app.main import app
 from app.testpacks import CASES
 
@@ -152,7 +152,7 @@ def test_three_strikes_goes_to_a_person():
 # ---- the form asks only what applies
 def test_questions_follow_the_vendor():
     f = form(); assert set(Q.documents(f)) == {"tax", "pan", "bank", "support"} and "owners" in Q.fields(f) and "owners" not in Q.fields(f | {"entity_type": "proprietor"})
-    assert "licence" in Q.documents(form(supply="food")) and {"labour", "insurance"} <= set(Q.documents(form(supply="labour"))) and "security" in Q.fields(form(supply="software", handles_data="yes"))
+    assert "licence" in Q.documents(form(supply="food")) and {"labour", "insurance"} <= set(Q.documents(form(supply="labour")))
     g = pipeline.clean_form({"country": "DE", "entity_type": "company", "treaty": "yes"}); assert {"incorporation", "trc", "form41", "nope"} <= set(Q.documents(g)) and "pan" not in Q.fields(g) and Q.fields(g)["owners"] == "must"
 def test_every_question_has_a_format_or_a_reader(): assert all(v[0] in Q.STEPS for v in Q.FIELDS.values()) and all(len(v) == 4 for v in Q.FIELDS.values())
 def test_plan_stops_bad_formats_and_only_warns_on_conflicts(c):
@@ -230,9 +230,9 @@ NORTH = "Petworth Logistics North Pvt Ltd"
 def test_only_exact_names_pass(a, b, how): assert names.same_name(a, b) == how and names.matches(a, b) == (how == "exact")
 @pytest.mark.parametrize("cut,ok", [("FENNIMORE OFFICE FURNITURE PRIVATE L", True), ("FENNIMORE OFFICE FURNITURE", True), ("FENNIMORE OFFICE FURNIT", False), ("FENNIMORE OFFICE", False)])
 def test_shortened_bank_names(cut, ok): assert names.matches(cut, "Fennimore Office Furniture Pvt Ltd") == ok
-@pytest.mark.parametrize("k,v", [("phone", "00000000"), ("phone", "+91 12345"), ("city", "1"), ("contact_name", "1"), ("sign_role", "."), ("started", "2099"), ("website", "zzz"), ("reg_number", "HELLO"), ("account_number", "00000000"), ("legal_name", "\u0930\u093e\u092e \u0938\u094d\u091f\u0940\u0932")])
+@pytest.mark.parametrize("k,v", [("phone", "00000000"), ("phone", "+91 12345"), ("city", "1"), ("contact_name", "1"), ("sign_role", "."), ("account_number", "00000000"), ("legal_name", "\u0930\u093e\u092e \u0938\u094d\u091f\u0940\u0932")])
 def test_implausible_answers(k, v): assert k in rules.format_problems(form(**{k: v}))
-def test_real_answers_are_not_refused(): assert not rules.format_problems(form(phone="079-26401234", reg_number="U21000MH2015PTC123456", website="https://brindle.example.com/about", started="2015")) and not rules.format_problems(form(phone="98200 12345"))
+def test_real_answers_are_not_refused(): assert not rules.format_problems(form(phone="079-26401234", reg_number="U21000MH2015PTC123456")) and not rules.format_problems(form(phone="98200 12345"))
 def test_leading_zeros_do_not_hide_a_blocked_account(): f = form(account_number="0007012339911", bank_code="YESB0000991"); assert status(rules.check_known(f, store._csv("vendors.csv"), [], []), "blocked") == "reject"
 
 
@@ -355,15 +355,16 @@ def test_faqs_cover_every_case_and_tell_the_truth():
     n, items = handbook.numbers(), [x for g in handbook.faqs()["groups"] for x in g["items"]]; assert sorted(i for x in items for i in x["cases"]) == sorted(n)
     assert all(handbook.expected(n[i]) == x["end"] for x in items for i in x["cases"]) and all(x["end"] is None or x["cases"] for x in items)
 def test_rules_page_matches_the_cases():
-    n, r = handbook.numbers(), handbook.rules(); assert all(i in n for x in r["principles"] + r["settled"] for i in x["cases"]) and all(x["action"] for x in r["reasons"]["us"] + r["reasons"]["rejected"])
-    assert sorted(i for rows in r["reasons"].values() for x in rows for i in x["cases"]) == sorted(i for i, c in n.items() if c["lead"])
+    n, r = handbook.numbers(), handbook.rules(); assert all(i in n for x in r["principles"] + r["settled"] for i in x["cases"]) and all(x["action"] and x["why"] for x in r["person"]) and all(handbook.expected(n[i]) == x["end"] for x in r["settled"] for i in x["cases"])
+    assert sorted(i for x in r["person"] for i in x["cases"]) == sorted(i for i, c in n.items() if handbook.expected(c) == "us")
+    assert {t for g in r["vendor"] for t in g["items"]} == {rules.WORRIES[c["lead"]][0] for c in n.values() if handbook.expected(c) == "vendor"}
 def test_process_page_has_every_stage(): assert [s["id"] for s in handbook.process()["stages"]] == [s[0] for s in pipeline.STAGES]
 def test_figures_add_up(c):
     for k in ("01_clean", "05_wrong_document", "04_linked_to_blocked", "06_company_personal_account", "c_three"): go(c, k)
-    r = go(c, "10_expired_licence"); c.post(f"/api/team/submissions/{r['id']}/reply"); a = c.get("/api/team/analytics").json(); x = a["all"]
+    r = go(c, "10_expired_licence"); c.post(f"/api/team/submissions/{r['id']}/reply"); x = c.get("/api/team/analytics").json()
     assert x["total"] == 6 == sum(x["outcomes"].values()) and x["outcomes"] == {"approved": 2, "vendor": 1, "us": 2, "rejected": 1} and (x["straight"], x["first_time"], x["fixed"]) == (2, 1, 1)
-    assert sum(p["stopped"] for p in x["path"]) + x["outcomes"]["approved"] == 6 and sum(d["count"] for d in x["days"]) == 6 and a["vendors"]["total"] == 0 and a["tests"]["total"] == 6
-    assert next(y for y in x["reasons"] if y["title"] == "Document expired")["approved"] == 1 and c.get("/api/team/process").json()["figures"]["total"] == 6
+    assert sum(p["stopped"] for p in x["path"]) + x["outcomes"]["approved"] == 6 and sum(d["count"] for d in x["days"]) == 6
+    assert next(y for y in x["reasons"] if y["title"] == "Document expired")["approved"] == 1 and all(o["why"] for o in x["owners"])
 def test_figures_with_nothing(): x = analytics.figures([]); assert x["total"] == 0 and x["reasons"] == [] and len(x["days"]) == 14
 
 
@@ -428,3 +429,25 @@ def test_supporting_document_never_changes_the_result(c, name, data):
 def test_vendors_shown_live(c, key, state, lead):
     d = store.ROOT / "tests" / "live" / key; f = json.loads((d / "form.json").read_text()); r = send(c, f, {p.stem: (p.name, p.read_bytes()) for p in d.glob("*.pdf")})
     assert r["vendor_sees"] == state and (r["decision"]["lead"] or None) == lead and f["legal_name"] not in json.dumps([api.pack(k)[0].get("legal_name") for k in api.CASES]) + (store.ROOT / "data" / "seed.json").read_text()
+
+
+# ---------------------------------------------------------------- email, the vendor list and test results
+@pytest.mark.parametrize("typed,meant", [("a@gmial.com", "a@gmail.com"), ("a@gmail.co", "a@gmail.com"), ("a@yaho.com", "a@yahoo.com"), ("a@gmail.com", None), ("a@brindle.in", None), ("a@yahoo.co.in", None)])
+def test_mistyped_mail_domains(typed, meant): assert mail.meant(typed) == meant
+def test_mail_domain_lookup(monkeypatch):
+    class R:
+        def __init__(self, j): self.j = j
+        def raise_for_status(self): pass
+        def json(self): return self.j
+    says = {"good.in": {"Status": 0, "Answer": [{"type": 15, "data": "10 mx.good.in."}]}, "none.in": {"Status": 3}, "never.in": {"Status": 0, "Answer": [{"type": 15, "data": "0 ."}]}, "quiet.in": {"Status": 0}}
+    monkeypatch.setattr(mail.httpx, "get", lambda u, params, timeout: R(says[params["name"]])); mail._known.clear()
+    assert [mail.receives("a@" + d) for d in ("good.in", "none.in", "never.in", "quiet.in", "x.example")] == [True, False, False, None, None]
+    def down(*a, **k): raise mail.httpx.ConnectError("no")
+    monkeypatch.setattr(mail.httpx, "get", down); mail._known.clear(); assert mail.receives("a@good.in") is None  # nobody is stopped because a lookup failed
+def test_applicants_are_on_the_vendor_page(c):
+    go(c, "01_clean"); go(c, "05_wrong_document"); x = c.get("/api/team/vendors").json()
+    assert len(x["vendors"]) == 4 and [a["status"] for a in x["applied"]] == ["pending"] and "vendor_id" not in x["applied"][0]
+def test_a_changed_test_vendor_is_not_a_test():
+    f, files = api.pack("01_clean"); assert api.untouched("01_clean", f, files) and not api.untouched("01_clean", f | {"legal_name": "Somebody Else Pvt Ltd"}, files) and not api.untouched("01_clean", f, {})
+def test_there_are_a_hundred(): assert len(CASES) == 100
+def test_every_claim_beside_a_question_is_for_a_real_question(): assert set(Q.CHECKED) <= set(Q.FIELDS)

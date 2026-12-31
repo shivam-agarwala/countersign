@@ -3,15 +3,16 @@
 // It knows nothing about our checks. The server sends it only what a vendor may see.
 
 // ---------- questions, shared by the form, the bank change and the correction page
-const HALF = new Set(["entity_type", "trade_name", "started", "website", "city", "postcode", "email", "phone", "bank_other", "bank_branch", "account_number", "bank_code", "bank_local", "sign_name", "sign_role", "staff_name", "staff_relation", "tax_id", "pan", "reg_number"]);
-const TYPE = { email: "email", remit_email: "email", phone: "tel" }, AUTO = { legal_name: "organization", contact_name: "name", email: "email", phone: "tel", city: "address-level2", postcode: "postal-code", address: "street-address", website: "url", sign_role: "organization-title" };
+const HALF = new Set(["entity_type", "trade_name", "city", "postcode", "email", "phone", "bank_other", "bank_branch", "account_number", "bank_code", "bank_local", "sign_name", "sign_role", "staff_name", "staff_relation", "tax_id", "pan", "reg_number"]);
+const TYPE = { email: "email", remit_email: "email", phone: "tel" }, AUTO = { legal_name: "organization", contact_name: "name", email: "email", phone: "tel", city: "address-level2", postcode: "postal-code", address: "street-address", sign_role: "organization-title" };
 const UPPER = new Set(["tax_id", "pan", "bank_code", "udyam", "account_number"]), STAR = `<span class="req" aria-hidden="true">*</span>`;
 function question(s, value) {
   const d = document.createElement("div"), id = "q_" + s.key, must = s.need === "must", star = must ? STAR : "", need = must ? 'aria-required="true"' : "", help = s.help ? `<p class="help" id="h_${s.key}">${esc(s.help)}</p>` : "", n = s.choices && Object.keys(s.choices).length, opt = ([k, t]) => `<option value="${k}" ${k === value ? "selected" : ""}>${esc(t)}</option>`; d.className = "q" + (HALF.has(s.key) ? " half" : ""); d.dataset.key = s.key; d.dataset.need = s.need;
   if (s.choices === "tick") d.innerHTML = `<label class="tick"><input type="checkbox" name="${s.key}" ${need} ${value === "yes" ? "checked" : ""}><span>${esc(s.label)}${star}</span></label>`;
   else if (s.choices && n <= 3) d.innerHTML = `<span class="label" id="l_${s.key}">${esc(s.label)}${star}</span>${help}<div class="pick" role="radiogroup" ${need} aria-labelledby="l_${s.key}">${Object.entries(s.choices).map(([k, t]) => `<label><input type="radio" name="${s.key}" value="${k}" ${k === value ? "checked" : ""}>${esc(t)}</label>`).join("")}</div>`;
   else if (s.choices) d.innerHTML = `<label for="${id}"><span>${esc(s.label)}</span>${star}</label>${help}<select id="${id}" name="${s.key}" ${need}><option value="">Select</option>${s.groups ? s.groups.map(([g, xs]) => `<optgroup label="${esc(g)}">${xs.map(opt).join("")}</optgroup>`).join("") : Object.entries(s.choices).map(opt).join("")}</select>`;
-  else d.innerHTML = `<label for="${id}"><span>${esc(s.label)}</span>${star}</label>${help}<input id="${id}" name="${s.key}" ${need} type="${TYPE[s.key] || "text"}" ${s.key === "started" || s.key === "postcode" && s.example ? 'inputmode="numeric"' : ""} placeholder="${esc(s.example)}" value="${esc(value)}" maxlength="250" autocomplete="${AUTO[s.key] || "off"}" ${UPPER.has(s.key) ? 'autocapitalize="characters" spellcheck="false"' : ""} ${s.help ? `aria-describedby="h_${s.key}"` : ""}>`;
+  else d.innerHTML = `<label for="${id}"><span>${esc(s.label)}</span>${star}</label>${help}<input id="${id}" name="${s.key}" ${need} type="${TYPE[s.key] || "text"}" ${s.key === "postcode" && s.example ? 'inputmode="numeric"' : ""} placeholder="${esc(s.example)}" value="${esc(value)}" maxlength="250" autocomplete="${AUTO[s.key] || "off"}" ${UPPER.has(s.key) ? 'autocapitalize="characters" spellcheck="false"' : ""} ${s.help ? `aria-describedby="h_${s.key}"` : ""}>`;
+  if (s.checked) { const c = document.createElement("p"); c.className = "how"; c.textContent = s.checked; d.append(c); }
   if (s.suggest) { const i = $("input", d); i.setAttribute("list", "banknames"); if (!$("#banknames")) get("banks").then(b => { const l = document.createElement("datalist"); l.id = "banknames"; l.innerHTML = b.names.map(x => `<option value="${esc(x)}">`).join(""); document.body.append(l); }).catch(() => {}); }
   if (UPPER.has(s.key)) { const i = $("input", d); i.addEventListener("input", () => { const at = i.selectionStart, v = i.value.toUpperCase(); if (v !== i.value) { i.value = v; i.setSelectionRange(at, at); } }); }
   return d;
@@ -57,6 +58,7 @@ class Form {
       last = g; const box = $(".qs", g); let q = $(`[data-key=${s.key}]`, box);
       if (q && q.dataset.need !== s.need && !q.contains(document.activeElement)) { const now = question(s, this.form[s.key] ?? ""); q.replaceWith(now); q = now; }  // required in one country, optional in another
       if (!q) { q = question(s, this.form[s.key] ?? ""); at[s.section] ? at[s.section].after(q) : box.prepend(q); } else if (!s.choices) { const l = $("label span", q); if (l.textContent !== s.label) l.textContent = s.label; $("input", q).placeholder = s.example; }
+      const how = $(".how", q); if (how && s.checked && how.textContent !== s.checked) how.textContent = s.checked; else if (how && !s.checked) how.remove(); else if (!how && s.checked) { const c = document.createElement("p"); c.className = "how"; c.textContent = s.checked; const m = $(".msg", q); m ? m.before(c) : q.append(c); }
       at[s.section] = q; this.tell(s, q);
     }
     $$(".group", this.root).forEach(g => $(".q", g) || g.remove());

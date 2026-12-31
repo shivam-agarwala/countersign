@@ -680,20 +680,6 @@
    }
   ]
  },
- "24ZZZCT6433B1Z1": {
-  "tax": {
-   "state": "found",
-   "legal_name": "Thornbury Textiles Pvt Ltd",
-   "trade_name": "Thornbury",
-   "status": "Active"
-  },
-  "banks": [
-   {
-    "account": "6433005516021",
-    "name": "THORNBURY TEXTILES PVT LTD"
-   }
-  ]
- },
  "27ZZZCU6434C1ZR": {
   "tax": {
    "state": "found",
@@ -915,20 +901,6 @@
    {
     "account": "6447005516539",
     "name": "ASHWELL PROVISIONS LLP"
-   }
-  ]
- },
- "24ZZZCK6448S1Z4": {
-  "tax": {
-   "state": "found",
-   "legal_name": "Kingsmere Tools Pvt Ltd",
-   "trade_name": "Kingsmere",
-   "status": "Active"
-  },
-  "banks": [
-   {
-    "account": "6448005516576",
-    "name": "KINGSMERE HOLDINGS PVT LTD"
    }
   ]
  },
@@ -1283,20 +1255,6 @@
    {
     "account": "6473005517501",
     "name": "MAHESH GAIKWAD"
-   }
-  ]
- },
- "36ZZZCA6474U1Z3": {
-  "tax": {
-   "state": "found",
-   "legal_name": "Abbotsleigh Software Pvt Ltd",
-   "trade_name": "Abbotsleigh",
-   "status": "Active"
-  },
-  "banks": [
-   {
-    "account": "6474005517538",
-    "name": "ABBOTSLEIGH SOFTWARE PVT LTD"
    }
   ]
  },
