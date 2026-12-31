@@ -79,7 +79,7 @@ FAQ = {
         ("The owner is related to one of our employees. Is that a problem?", "Not when it is declared. The application is judged on its documents, and the employee is kept out of decisions about this vendor.", "approved", ["A07"]),
         ("An existing vendor registers again for another state. Is that a duplicate?", "No. The PAN is the same and the GSTIN is new, which is how a business registers in a second state.", "approved", ["A06"]),
         ("Do all vendors send the same documents?", "No. A reseller adds the dealer authorisation, a labour contractor adds PF, ESI and insurance, and a registered enterprise adds the Udyam certificate.", "approved", ["A08", "A09", "A10"]),
-        ("An optional certificate has expired. Does that stop the vendor?", "No. It is noted. Only required documents must be in date.", "approved", ["A11"]),
+        ("What if a vendor adds an extra document, or it is out of date?", "It is kept for the reviewer and does not affect the decision. Only required documents must be in date.", "approved", ["A11"]),
         ("A file was saved with photo editing software. Is it treated as forged?", "It is noted on the record. Honest businesses use these tools to crop and resize, so what counts is whether outside records confirm the details.", "approved", ["A12"]),
         ("What if the vendor's bank is not on our list?", "The vendor enters the bank and branch by name. The IFSC must still belong to a real branch.", "approved", ["A19"]),
     ],

@@ -32,7 +32,10 @@ def clean_form(raw):
     for k in ("entity", "supply"): f[k + "_other"] = f[k + "_other"] if f["entity_type" if k == "entity" else k] == "other" else ""
     for k in ("tax_id", "pan", "bank_code", "udyam", "account_number", "postcode"): f[k] = f[k].upper().replace(" ", "") if k != "postcode" or home(f) else f[k].upper()
     if f["bank_country"] != "IN": f["bank_name"] = f["bank_branch"] = ""
-    elif f["bank_name"] != "other": f["bank_other"] = f["bank_branch"] = ""
+    else:
+        f["bank_local"] = ""
+        if f["bank_name"] != "other": f["bank_other"] = f["bank_branch"] = ""
+    if f["bank_country"] == f["country"]: f["bank_country_reason"] = ""
     if f["country"] == "US": f["tax_id"] = f["tax_id"].replace("-", "")
     if f["account_holder"] and owns_account(f["account_holder"], f): f["payee"] = f["payee_reason"] = ""
     return f
@@ -195,7 +198,7 @@ def readable(run):
     if run["status"] != "pending": return []
     bad = {c["title"] for c in open_checks(run, "vendor", "person")}
     odd = lambda s, d: d["reader"] != "Reviewer" and (d["values"]["doc_type"] != s or any(not d["values"][k] for k in NEEDS.get(s, ["legal_name"])) or any(d["values"][k] and k not in d["boxes"] for k in NEEDS.get(s, [])) or d["method"] == "ocr" and bool(bad))
-    return [{"slot": s, "name": DOCS[s][0], "fields": NEEDS.get(s, ["legal_name"])} for s, d in run["documents"].items() if not d.get("error") and s != "extra" and odd(s, d)]
+    return [{"slot": s, "name": DOCS[s][0], "fields": NEEDS.get(s, ["legal_name"])} for s, d in run["documents"].items() if not d.get("error") and s not in ("extra", "support") and odd(s, d)]
 
 
 def read_by_hand(run, slot, values, reason):

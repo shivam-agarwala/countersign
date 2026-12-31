@@ -15,7 +15,7 @@ the vendor carries on. A link our records show but the vendor denied is a false 
 """
 import re
 from datetime import date, timedelta
-from . import banks, identity as I
+from . import abroad, banks, identity as I
 from .names import difference, matches, nearly_owns, owns_account, same_name
 from .questions import DOCS, PAYEE, documents, fields, home, label, third_party
 from .util import account, canon, parse_date, squash
@@ -62,9 +62,8 @@ def format_problems(f):
     if f["account_number"]:
         if f["bank_country"] == "IN" and not re.fullmatch(r"\d{8,18}", squash(f["account_number"])): p["account_number"] = "An Indian account number has 8 to 18 digits."
         elif len(set(squash(f["account_number"]))) < 2: p["account_number"] = "Enter the account number printed on your cheque or statement."
-        elif f["bank_country"] != "IN" and I.is_iban(f["account_number"]):
-            if not I.valid_iban(f["account_number"]): p["account_number"] = "This IBAN has a mistyped character. Its check digits do not fit."
-            elif squash(f["account_number"])[:2] != f["bank_country"]: p["account_number"] = f"This IBAN starts with {squash(f['account_number'])[:2]}, which is not {I.BANK_COUNTRIES[f['bank_country']]}."
+        elif f["bank_country"] != "IN" and (e := abroad.account_problem(f["bank_country"], I.BANK_COUNTRIES[f["bank_country"]], f["account_number"])): p["account_number"] = e
+    if f.get("bank_local") and f["bank_country"] != "IN" and (e := abroad.local_problem(f["bank_country"], f["bank_local"])): p["bank_local"] = e
     return p
 
 
@@ -106,6 +105,8 @@ def file_documents(f, docs, kind="new"):
     wanted = documents(f, kind); need, out, by = [k for k, (n, _) in wanted.items() if n == "must"], [], {}
     what = lambda d: "incorporation" if d["values"]["doc_type"] == "licence" and "licence" not in wanted and "incorporation" in wanted else d["values"]["doc_type"]
     for slot, d in docs.items():
+        if slot == "support":  # theirs to add, never ours to judge
+            out.append(check("support", "Supporting document", "info", "It could not be opened." if d.get("error") else "Attached by the vendor. Kept for the reviewer, and not used for the decision.")); continue
         if d.get("error"): out.append(check("unreadable", Doc(slot), "vendor", d["error"], f"Upload a clearer copy of your {doc(slot)}.", docs=[slot])); continue
         t = what(d)
         if slot != "extra" and t in wanted and (t not in by or slot == t): by[t] = slot
@@ -131,7 +132,7 @@ def check_dates(ev, today=None):
         until = parse_date(v.get("valid_until"))
         if not until: continue
         day = f"{date.fromisoformat(until).day} {date.fromisoformat(until):%B %Y}"
-        if until < today.isoformat(): out.append(check("expired", Doc(t), "info" if t == "quality" else "vendor", f"It expired on {day}.", f"Your {doc(t)} expired on {day}. Upload the current one.", docs=[t]))
+        if until < today.isoformat(): out.append(check("expired", Doc(t), "vendor", f"It expired on {day}.", f"Your {doc(t)} expired on {day}. Upload the current one.", docs=[t]))
         elif until < (today + timedelta(days=30)).isoformat(): out.append(check("expiring", Doc(t), "info", f"Valid, expiring on {day}. Request the renewal before that date."))
         else: out.append(check("in_date", Doc(t), "pass", f"Valid until {day}."))
     return out
@@ -214,8 +215,8 @@ def compare(f, ev):
         if t in CORE: continue
         if not v["legal_name"]: out.append(check("paper_name", Doc(t), "person", f"No business name could be read from the {doc(t)}. Manual check required."))
         elif matches(v["legal_name"], f["legal_name"]) or (f["trade_name"] and matches(v["legal_name"], f["trade_name"])) or matches(v["legal_name"], (ev.get("tax") or {}).get("legal_name")): out.append(check("paper_name", Doc(t), "pass", f"Issued to {v['legal_name']}."))
-        elif t != "quality" and same_name(v["legal_name"], f["legal_name"]) == "near": out.append(check("paper_name", Doc(t), "vendor", f"Issued to {v['legal_name']}, the application says {f['legal_name']}. They differ by {difference(f['legal_name'], v['legal_name'])}.", f"The name on your {doc(t)} ({v['legal_name']}) does not match the name you entered ({f['legal_name']}). Check both, re-enter the name carefully, or upload the correct document.", ["legal_name"], [t], near=True))
-        else: out.append(check("paper_name", Doc(t), "info" if t == "quality" else "vendor", f"It is for {v['legal_name']}, not {f['legal_name']}.", f"Your {doc(t)} is for {v['legal_name']}. Send the one for {f['legal_name']}.", docs=[t]))
+        elif same_name(v["legal_name"], f["legal_name"]) == "near": out.append(check("paper_name", Doc(t), "vendor", f"Issued to {v['legal_name']}, the application says {f['legal_name']}. They differ by {difference(f['legal_name'], v['legal_name'])}.", f"The name on your {doc(t)} ({v['legal_name']}) does not match the name you entered ({f['legal_name']}). Check both, re-enter the name carefully, or upload the correct document.", ["legal_name"], [t], near=True))
+        else: out.append(check("paper_name", Doc(t), "vendor", f"It is for {v['legal_name']}, not {f['legal_name']}.", f"Your {doc(t)} is for {v['legal_name']}. Send the one for {f['legal_name']}.", docs=[t]))
     return out + check_dates(ev) or [check("compare", "Form against documents", "info", "No valid documents to compare yet.")]
 
 
@@ -322,7 +323,7 @@ def check_outside(f, x):
         elif third_party(f) and matches(b["name"], f["account_holder"]): out.append(check("bank_real_name", "Name at the bank", "pass", say(b, f"The bank has this account under {b['name']}, the company they asked us to pay.")))
         elif nearly_owns(b["name"], f): out.append(check("near_name", "Name at the bank", "vendor", say(b, f"The bank has this account under {b['name']}, and the vendor is {f['legal_name']}. They differ by {difference(f['legal_name'], b['name'])}. It may be a slip, or another business."),
                                                          "The account details you entered do not match the bank's records. Re-enter them carefully, exactly as printed on your bank document, and upload a recent bank letter or statement.", ["account_holder", "account_number", "bank_code"], ["bank"], near=True))
-        else: out.append(check("bank_real_name", "Name at the bank", "person", say(b, f"The bank has this account under {b['name']}, not {f['account_holder']}." + (" The proof of account shows the applicant's name. Possible misuse of company identity." if owns_account(f["account_holder"], f) else ""))))
+        else: out.append(check("bank_real_name", "Name at the bank", "person", say(b, f"The bank has this account under {b['name']}, not {f['account_holder']}." + (" The names are alike, but they are two different legal entities." if same_name(b["name"], f["legal_name"]) == "kind" else "") + (" The proof of account shows the applicant's name. Possible misuse of company identity." if owns_account(f["account_holder"], f) else ""))))
     elif b["state"] == "invalid": out.append(check("bank_invalid", "Name at the bank", "vendor", say(b, f"The bank has no account {f['account_number']} at {f['bank_code']}."), f"Your bank does not recognise account {f['account_number']} with code {f['bank_code']}. Check both and send a fresh cancelled cheque or bank letter.", ["account_number", "bank_code"], ["bank"]))
     elif b["state"] == "bad_ifsc": out.append(check("bank_invalid", "Name at the bank", "vendor", say(b, f"The IFSC {f['bank_code']} does not exist."), f"The IFSC {f['bank_code']} does not exist. Correct it.", ["bank_code"], ["bank"]))
     elif b["state"] == "blocked": out.append(check("bank_blocked", "Name at the bank", "person", say(b, f"The bank will not accept payments to this account ({b['why'].replace('_', ' ').lower()}).")))

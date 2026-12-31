@@ -16,7 +16,7 @@ _CASES = {
         ("a_reseller", "Authorised reseller", "Dealer authorisation attached", "approved", None, {}),
         ("a_labour", "Contractor placing workers at site", "PF and ESI, insurance, data protection policy", "approved", None, {}),
         ("a_medium", "Medium enterprise", "Udyam certificate, statutory terms not applicable", "approved", None, {}),
-        ("a_iso_lapsed", "Optional certificate expired", "ISO certificate out of date", "approved", None, {}),
+        ("a_iso_lapsed", "Extra document attached", "Supporting certificate that is out of date", "approved", None, {}),
         ("a_edited", "Document saved with editing software", "All details verified externally", "approved", None, {}),
         ("a_real_layout", "Government and bank layouts", "GST certificate, PAN card and cheque leaf without field labels", "approved", None, {}),
         ("a_statement", "Eight-page bank statement", "Account number printed with leading zeros", "approved", None, {}),

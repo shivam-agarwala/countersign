@@ -53,7 +53,7 @@ def test_every_outcome_has_a_case():
     """If a new reason for stopping an application is added, this fails until the suite covers it. Three need an unreadable value, which only the AI reader produces."""
     assert set(rules.WORRIES) - {x["lead"] for x in CASES.values()} <= {"traceable", "bank_holder", "entity_unknown"}
 def test_stages_that_did_not_run_are_not_shown_as_passed(c): s = {x["id"]: x["status"] for x in go(c, "05_wrong_document")["stages"]}; assert s["outside"] == s["bank"] == "skipped" and s["identity"] == "pass"
-def test_policy_lists_every_document(c): p = c.get("/api/portal/policy").json(); assert len(p["documents"]) == len(Q.DOCS) - 1 and set(Q.WHO) | {"extra"} == set(Q.DOCS)
+def test_policy_lists_every_document(c): p = c.get("/api/portal/policy").json(); assert len(p["documents"]) == len(Q.DOCS) - 2 and set(Q.WHO) | {"extra", "quality"} == set(Q.DOCS)
 def test_every_question_has_a_section(): assert set(Q.SECTION) == set(Q.FIELDS)
 
 
@@ -151,7 +151,7 @@ def test_three_strikes_goes_to_a_person():
 
 # ---- the form asks only what applies
 def test_questions_follow_the_vendor():
-    f = form(); assert set(Q.documents(f)) == {"tax", "pan", "bank", "quality"} and "owners" in Q.fields(f) and "owners" not in Q.fields(f | {"entity_type": "proprietor"})
+    f = form(); assert set(Q.documents(f)) == {"tax", "pan", "bank", "support"} and "owners" in Q.fields(f) and "owners" not in Q.fields(f | {"entity_type": "proprietor"})
     assert "licence" in Q.documents(form(supply="food")) and {"labour", "insurance"} <= set(Q.documents(form(supply="labour"))) and "security" in Q.fields(form(supply="software", handles_data="yes"))
     g = pipeline.clean_form({"country": "DE", "entity_type": "company", "treaty": "yes"}); assert {"incorporation", "trc", "form41", "nope"} <= set(Q.documents(g)) and "pan" not in Q.fields(g) and Q.fields(g)["owners"] == "must"
 def test_every_question_has_a_format_or_a_reader(): assert all(v[0] in Q.STEPS for v in Q.FIELDS.values()) and all(len(v) == 4 for v in Q.FIELDS.values())
@@ -399,3 +399,32 @@ def test_incomplete_applications_cannot_be_submitted(c):
         x = post(form_, docs); assert x.status_code == 422 and word in x.json()["detail"]
     assert len(c.get("/api/team/submissions").json()["runs"]) == n
 def test_company_name_and_mail(c): x = c.get("/api/portal/policy").json(); assert x["buyer_name"] == "MTPL Private Limited" and x["contact_email"] == "shivam.ag9005@gmail.com" and not any("version" in k for k in x) and "errow" not in json.dumps(store.POLICY) + (store.ROOT / "data" / "seed.json").read_text()
+
+
+# ---- banks outside India
+def bank(c, **f): return {k: x for k, x in plan(c, entity_type="company", legal_name="Acme", **f).items() if x["step"] == "bank"}
+def test_reason_only_for_a_bank_in_another_country(c):
+    assert "bank_country_reason" not in bank(c, country="AF", bank_country="AF") and "bank_country_reason" not in bank(c, country="AF") and bank(c, country="IN", bank_country="AF")["bank_country_reason"]["need"] == "must"
+def test_bank_questions_follow_the_country(c):
+    x = bank(c, country="IN", bank_country="IN"); assert x["bank_code"]["label"] == "IFSC" and "bank_name" in x and "bank_local" not in x and list(x)[0] == "bank_country"
+    for k, account, local, need in (("US", "Account number", "Routing number (ABA)", "must"), ("GB", "IBAN or account number", "Sort code", "must"), ("DE", "IBAN", "Branch or local bank code", "good"), ("AU", "Account number", "BSB code", "must"), ("AF", "Account number", "Branch or local bank code", "good"), ("MX", "CLABE", "Branch or local bank code", "good")):
+        x = bank(c, country=k, bank_country=k); assert (x["bank_code"]["label"], x["account_number"]["label"], x["bank_local"]["label"], x["bank_local"]["need"]) == ("SWIFT code", account, local, need) and "bank_name" not in x and x["bank_other"]["need"] == "must"
+@pytest.mark.parametrize("k,v,ok", [("DE", "DE89370400440532013000", True), ("DE", "DE89370400440532013001", False), ("DE", "532013000", False), ("DE", "FR1420041010050500013M02606", False), ("GB", "GB29NWBK60161331926819", True), ("GB", "31926819", True), ("AE", "AE070331234567890123456", True), ("AE", "AE07033123456789012345", False), ("US", "000123456789", True), ("AF", "0123456789", True), ("MX", "032180000118359719", True), ("MX", "123", False), ("SG", "1", False)])
+def test_account_numbers_abroad(k, v, ok): assert (rules.format_problems(form(country=k, bank_country=k, tax_id="", pan="", account_number=v)).get("account_number") is None) == ok
+@pytest.mark.parametrize("k,v,ok", [("US", "021000021", True), ("US", "021000022", False), ("US", "2100", False), ("GB", "60-16-13", True), ("GB", "6016", False), ("AU", "062-000", True), ("AF", "0012", True)])
+def test_local_bank_codes(k, v, ok): assert (rules.format_problems(form(country=k, bank_country=k, tax_id="", pan="", account_number="0012345678", bank_local=v)).get("bank_local") is None) == ok
+def test_every_iban_country_is_known(): from app import abroad; assert set(abroad.IBAN) | set(abroad.LOCAL) <= set(I.BANK_COUNTRIES)
+
+
+# ---- a document the vendor adds
+@pytest.mark.parametrize("name,data", [("note.pdf", b"%PDF-1.4 broken"), ("old.pdf", None)])
+def test_supporting_document_never_changes_the_result(c, name, data):
+    f, d = api.pack("01_clean"); data = data or (api.SAMPLES / "a_iso_lapsed" / "support.pdf").read_bytes() if hasattr(api, "SAMPLES") else data or (store.SAMPLES / "a_iso_lapsed" / "support.pdf").read_bytes()
+    r = send(c, f, d | {"support": (name, data)}); assert r["status"] == "approved" and any(x["id"] == "support" and x["status"] == "info" for s in r["stages"] for x in s["checks"])
+
+
+# ---- the two vendors shown live
+@pytest.mark.parametrize("key,state,lead", [("normal", "approved", None), ("edge", "review", "bank_real_name")])
+def test_vendors_shown_live(c, key, state, lead):
+    d = store.ROOT / "tests" / "live" / key; f = json.loads((d / "form.json").read_text()); r = send(c, f, {p.stem: (p.name, p.read_bytes()) for p in d.glob("*.pdf")})
+    assert r["vendor_sees"] == state and (r["decision"]["lead"] or None) == lead and f["legal_name"] not in json.dumps([api.pack(k)[0].get("legal_name") for k in api.CASES]) + (store.ROOT / "data" / "seed.json").read_text()

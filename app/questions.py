@@ -5,7 +5,7 @@ need:  "must"  required for this vendor
        "good"  optional, and leaving it empty never slows anyone down
 A question that does not apply to this vendor is simply absent.
 """
-from . import banks, identity as I
+from . import abroad, banks, identity as I
 from .names import owns_account
 
 SUPPLY = {"goods": "Goods or raw materials", "food": "Food or drink", "medical": "Medicines or medical devices", "resale": "Another company's branded goods", "services": "Professional services",
@@ -42,16 +42,17 @@ FIELDS = {
     "msme": ("tax", "Are you registered as a micro, small or medium enterprise (Udyam)?", "", YESNO),
     "udyam": ("tax", "Udyam registration number", "", None),
     "treaty": ("tax", "Do you claim a reduced rate under a tax treaty with India?", "Three supporting documents are required.", YESNO),
+    "bank_country": ("bank", "Country of the bank", "", I.BANK_COUNTRIES),
+    "bank_country_reason": ("bank", "Reason for using a bank in another country", "Your business is registered in a different country.", None),
     "account_holder": ("bank", "Account holder name", "As registered with your bank.", None),
     "payee": ("bank", "Who does this account belong to?", "The account name is different from your legal name.", PAYEE),
     "payee_reason": ("bank", "Reason for paying this account", "", None),
-    "bank_country": ("bank", "Country of the bank", "", I.BANK_COUNTRIES),
-    "bank_country_reason": ("bank", "Reason for using an account in another country", "", None),
     "bank_name": ("bank", "Bank", "", BANKS),
     "bank_other": ("bank", "Name of the bank", "", None),
     "bank_branch": ("bank", "Branch name", "As printed on your cheque or passbook.", None),
     "account_number": ("bank", "Account number or IBAN", "", None),
     "bank_code": ("bank", "Bank code", "", None),
+    "bank_local": ("bank", "Branch or local bank code", "", None),
     "remit_email": ("bank", "Email for payment advice", "If left blank, we use your work email.", None),
     "change_reason": ("bank", "Reason for the change", "", None),
     "owners": ("confirm", "Owners holding 25% or more", "Full names, separated by commas.", None),
@@ -68,7 +69,7 @@ STEPS = {"business": "Business details", "contact": "Contact details", "tax": "T
 SECTIONS = [  # (heading, the questions under it). Every question belongs to exactly one.
     ("Business identity", "entity_type entity_other legal_name trade_name started website"), ("Registered address", "address city postcode"), ("Goods and services", "supply supply_other handles_data security"),
     ("Primary contact", "contact_name email phone"), ("Referral", "sponsor"), ("Tax identification", "country no_tax_id tax_id pan reg_number"), ("Enterprise status", "msme udyam"), ("Tax treaty", "treaty"),
-    ("Account holder", "account_holder payee payee_reason"), ("Account details", "bank_country bank_country_reason bank_name bank_other bank_branch account_number bank_code"), ("Payment advice", "remit_email"), ("Reason for change", "change_reason"),
+    ("Bank location", "bank_country bank_country_reason"), ("Account holder", "account_holder payee payee_reason"), ("Account details", "bank_name bank_other bank_branch account_number bank_code bank_local"), ("Payment advice", "remit_email"), ("Reason for change", "change_reason"),
     ("Ownership and interests", "owners staff_link staff_name staff_relation"), ("Declarations", "d_true d_ban d_code"), ("Authorised signatory", "sign_name sign_role")]
 SECTION = {k: h for h, ks in SECTIONS for k in ks.split()}
 
@@ -76,7 +77,8 @@ SECTION = {k: h for h, ks in SECTIONS for k in ks.split()}
 def example(k, f):
     """A sample value, shown greyed out in an empty box."""
     if k == "tax_id": return {"IN": "27ABCDE1234F1Z5", "GB": "GB123456789", "US": "12-3456789", "DE": "DE123456789", "SG": "201912345K"}.get(f["country"], "")
-    if k == "bank_code": return (f["bank_name"] if f["bank_name"] in banks.LISTED else "HDFC") + "0001234" if f["bank_country"] == "IN" else "ABCDGB2L"
+    if k == "bank_code": return (f["bank_name"] if f["bank_name"] in banks.LISTED else "HDFC") + "0001234" if f["bank_country"] == "IN" else f"ABCD{f['bank_country']}2L"
+    if k == "account_number" and f["bank_country"] != "IN": return abroad.account_example(f["bank_country"])
     if k == "postcode": return "411001" if home(f) else ""
     if k == "phone": return "+91 20 5550 0100" if home(f) else ""
     return {"pan": "ABCDE1234F", "udyam": "UDYAM-MH-26-0012345", "email": "name@company.com", "website": "www.company.com", "started": "2015", "entity_other": "Trust, society, cooperative", "supply_other": "Packaging design, equipment on rent", "staff_relation": "Spouse, parent, sibling", "trade_name": "If different from legal name"}.get(k, "")
@@ -98,6 +100,7 @@ DOCS = {  # slot: (name, what counts)
     "form41": ("Form 41", "Formerly Form 10F"),
     "nope": ("declaration of no permanent office in India", "Signed, on company letterhead"),
     "quality": ("quality or security certificate", "ISO, SOC 2 or similar"),
+    "support": ("any other supporting document", "Anything else you would like to add"),
     "extra": ("supporting document", "The document requested above"),
 }
 
@@ -105,7 +108,7 @@ DOCS = {  # slot: (name, what counts)
 WHO = {  # who has to provide each document. Shown in the vendor policy, beside the rule in documents() that enforces it.
     "tax": "All registered businesses", "pan": "All businesses in India", "bank": "All vendors", "msme": "Micro, small and medium enterprises", "declaration": "Indian businesses not registered for GST", "incorporation": "Companies and partnerships outside India",
     "payee_letter": "Vendors paid through a finance or group company", "licence": "Suppliers of food, drink, medicines or medical devices", "dealer": "Resellers of another company's brand", "labour": "Vendors placing workers at our sites", "insurance": "Vendors placing workers at our sites",
-    "trc": "Foreign vendors claiming a treaty rate", "form41": "Foreign vendors claiming a treaty rate", "nope": "Foreign vendors claiming a treaty rate", "quality": "Optional"}
+    "trc": "Foreign vendors claiming a treaty rate", "form41": "Foreign vendors claiming a treaty rate", "nope": "Foreign vendors claiming a treaty rate", "support": "Optional"}
 
 
 def home(f): return f["country"] == "IN"
@@ -116,11 +119,11 @@ def fields(f, kind="new"):
     """{field: need} for this vendor, in the order they are asked."""
     if kind == "bank_change": out = {"account_holder": "must", "bank_country": "must", "account_number": "must", "bank_code": "must", "change_reason": "must"}
     else:
-        abroad, body = not home(f), f["entity_type"] in ("company", "firm")
+        foreign, body = not home(f), f["entity_type"] in ("company", "firm")
         out = {k: "must" for k in ("country", "legal_name")} | {"trade_name": "good"} | {k: "must" for k in ("entity_type", "supply")}
         if f["entity_type"] == "other" and "entity_other" in f: out["entity_other"] = "must"
         if f["supply"] == "other" and "supply_other" in f: out["supply_other"] = "must"
-        if body: out["reg_number"] = "must" if abroad else "good"
+        if body: out["reg_number"] = "must" if foreign else "good"
         out |= {k: "must" for k in ("address", "city", "postcode", "contact_name", "email", "phone")} | {k: "good" for k in ("website", "started", "sponsor")}
         if home(f): out["no_tax_id"] = "must"
         if f["no_tax_id"] != "yes": out["tax_id"] = "must"
@@ -135,6 +138,7 @@ def fields(f, kind="new"):
     if f["account_holder"] and f["legal_name"] and not owns_account(f["account_holder"], f):
         out["payee"] = "must"
         if f["payee"] in ("group", "other"): out["payee_reason"] = "must"
+    if f["bank_country"] != "IN" and "bank_local" in f: out["bank_local"] = "must" if abroad.local_needed(f["bank_country"], f["account_number"]) else "good"
     if kind != "bank_change":
         out["bank_country"] = "must"
         if f["bank_country"] != f["country"]: out["bank_country_reason"] = "must"
@@ -165,7 +169,7 @@ def documents(f, kind="new"):
     if f["supply"] == "resale": out["dealer"] = ("must", "Required for resellers.")
     if f["supply"] == "labour": out |= {"labour": ("must", "Required for work at our sites."), "insurance": ("must", "Required for work at our sites.")}
     if f["treaty"] == "yes": out |= {k: ("must", "Required to apply a treaty rate.") for k in ("trc", "form41", "nope")}
-    out["quality"] = ("good", "")
+    out["support"] = ("good", "")
     return out
 
 
@@ -174,6 +178,7 @@ def label(k, f=None):
     if f and k == "tax_id": return I.COUNTRIES[f["country"]][1]
     if f and k == "reg_number": return I.COUNTRIES[f["country"]][4]
     if f and k == "bank_code": return "IFSC" if f["bank_country"] == "IN" else "SWIFT code"
-    if f and k == "account_number": return "Account number" if f["bank_country"] == "IN" else "IBAN or account number"
+    if f and k == "account_number": return "Account number" if f["bank_country"] == "IN" else abroad.account_label(f["bank_country"])
+    if f and k == "bank_local": return abroad.local_label(f["bank_country"])
     if f and k == "postcode": return "PIN code" if home(f) else "Postcode"
     return FIELDS[k][1]

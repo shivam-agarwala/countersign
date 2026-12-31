@@ -155,6 +155,16 @@ def abroad(country, name, trade, who, tax_id, reg, city, postcode, phone, accoun
     return vendor(country=country, legal_name=name, trade_name=trade, tax_id=tax_id, reg_number=reg, address="Unit 4, Trade Park", city=city, postcode=postcode, contact_name=who, email=f"finance@{trade.lower()}.example", phone=phone, account_number=account, bank_code=code, owners=who, **k)
 
 
+def unlisted():
+    """Two vendors that are not among the test vendors, for showing the form live. Their papers go to tests/live."""
+    global OUT
+    keep, OUT = OUT, OUT.parent / "tests" / "live"
+    for key, v, held in (("normal", india(0, "27", "ZZZCL7001A", "Lumbrook Paper Pvt Ltd", "", "12 Karve Road", "Pune", "411004", "Kavya Rao", "accounts@lumbrook.example", "+91 20 5550 7001", "50200012345678", "HDFC0000007"), None),
+                         ("edge", india(0, "27", "ZZZCN7002B", "Norvale Fasteners Pvt Ltd", "", "8 Marol Naka", "Mumbai", "400059", "Rohan Mehta", "accounts@norvale.example", "+91 22 5550 7002", "000405557002", "ICIC0000004"), "Norvale Fasteners LLP")):
+        save(key, v, {"tax": lambda p: gst_form(p, v), "pan": lambda p: pan_card(p, v), "bank": lambda p: leaf(p, v)}); register(v, bank_name=held)
+    OUT = keep
+
+
 def swap(s, i=-2): s = list(s); s[i], s[i - 1] = s[i - 1], s[i]; return "".join(s)
 def cert(kind, name, *rows): return letter(PAPER[kind], [("Issued to", name), *rows])
 
@@ -184,7 +194,7 @@ def more_cases():
     v = firm("Gladwyn Electricals Pvt Ltd", "Gladwyn", "Pooja Rane", "Mumbai", supply="resale"); case("a_reseller", v, {"dealer": cert("dealer", v["legal_name"], ("Brand", "Orlend Motors"), ("Valid until", "31 March 2030"))})
     v = firm("Hartwell Site Services Pvt Ltd", "Hartwell", "Imran Sheikh", "Ahmedabad", supply="labour", handles_data="yes", security="policy"); case("a_labour", v, {"labour": cert("labour", v["legal_name"], ("Registration", "PF 4471 / ESI 9902")), "insurance": cert("insurance", v["legal_name"], ("Policy", "WC-88120"), ("Valid until", "31 March 2030"))})
     v = firm("Ingledew Castings Pvt Ltd", "Ingledew", "Sunil Jadhav", "Pune", msme="yes", udyam="UDYAM-MH-26-0044107"); case("a_medium", v, {"msme": udyam(v, size="Medium")})
-    v = firm("Jessamy Hardware Pvt Ltd", "Jessamy", "Lata Iyer", "Chennai"); case("a_iso_lapsed", v, {"quality": cert("quality", v["legal_name"], ("Valid until", "30 June 2026"))})
+    v = firm("Jessamy Hardware Pvt Ltd", "Jessamy", "Lata Iyer", "Chennai"); case("a_iso_lapsed", v, {"support": cert("quality", v["legal_name"], ("Valid until", "30 June 2026"))})
     v = firm("Kestrelle Cartons Pvt Ltd", "Kestrelle", "Manav Gill", "Hyderabad"); case("a_edited", v, {"bank": lambda p, v=v: cheque(p, v, "Example Photo Editor 12")})
 
     v = firm("Aldergrove Mills Pvt Ltd", "Aldergrove", "Neeta Kulshreshtha", "Pune"); case("a_real_layout", v, {"tax": lambda p, v=v: gst_form(p, v), "pan": lambda p, v=v: pan_card(p, v), "bank": lambda p, v=v: leaf(p, v)})
@@ -217,7 +227,7 @@ def more_cases():
     v = abroad("DE", "Velbrueck Armaturen GmbH", "Velbrueck", "Jonas Keller", "DE000000421", "HRB 000421", "Essen", "45127", "+49 201 555 0421", iban("DE", "000000000055500421"), "VELBDEFF")
     bad = v["account_number"][:-1] + ("7" if v["account_number"][-1] != "7" else "8"); case("c_iban", v, {"tax": vat(v, "VAT number"), "incorporation": cert("incorporation", v["legal_name"])}, form={"account_number": bad}, fix={"form": {"account_number": v["account_number"]}})
     v = abroad("US", "Wexcombe Robotics Inc", "Wexcombe", "Grace Miller", "000000422", "DE-0000422", "Austin", "78701", "+1 512 555 0142", "000555042200", "WEXCUS33", treaty="yes"); ein = letter("Tax registration details", [("EIN", "00-0000422"), ("Legal name", v["legal_name"]), ("Registration status", "Active")], "Tax registration")
-    case("c_treaty", v, {"tax": ein, "incorporation": cert("incorporation", v["legal_name"])}, fix={"files": {k: cert(k, v["legal_name"]) for k in ("trc", "form41", "nope")}})
+    v["bank_local"] = "000000518"; case("c_treaty", v, {"tax": ein, "incorporation": cert("incorporation", v["legal_name"])}, fix={"files": {k: cert(k, v["legal_name"]) for k in ("trc", "form41", "nope")}})
     v = firm("Yarborough Plastics Pvt Ltd", "Yarborough", "Naveen Shah", "Ahmedabad"); case("c_three", v, {"bank": lambda p, v=v: tax(p, v)})
     for r, make in (("reply1", pan), ("reply2", tax)): (OUT / "c_three" / r).mkdir(exist_ok=True); (OUT / "c_three" / r / "form.json").write_text("{}"); make(OUT / "c_three" / r / "bank.pdf", v)
 
@@ -330,7 +340,7 @@ if __name__ == "__main__":
     save("14_sanctioned_owner", n, {"tax": letter("Tax registration details", [("TRN", n["tax_id"]), ("Legal name", n["legal_name"]), ("Registration status", "Active")], "Value added tax"), "bank": lambda p: cheque(p, n), "incorporation": letter("Commercial licence", [("Issued to", n["legal_name"]), ("Licence number", n["reg_number"]), ("Valid until", "30 June 2027")], "Free zone authority")}); register(n)
 
     o = vendor(legal_name="Tessaro Komponenten GmbH", trade_name="Tessaro", country="DE", tax_id="DE000000315", reg_number="HRB 000315", address="Werkstrasse 15", city="Stuttgart", postcode="70173", contact_name="Lena Vogt", email="finanzen@tessaro.example", phone="+49 711 555 0315",
-               bank_country="MU", bank_country_reason="Our holding company manages the group's cash", account_number="000012345550315", bank_code="TESSMUMU", owners="Lena Vogt")
+               bank_country="MU", bank_country_reason="Our holding company manages the group's cash", account_number=iban("MU", "TESS0101012345550315000MUR"), bank_code="TESSMUMU", owners="Lena Vogt")
     save("15_offshore_account", o, {"tax": paper(o, o["tax_id"], "VAT number"), "bank": lambda p: cheque(p, o), "incorporation": inc(o)}); register(o)
 
     q = india(16, "29", "ZZZCQ5616A", "Quillmark Labels Pvt Ltd", "Quillmark", "17 Hosur Road", "Bengaluru", "560068", "Farida Khan", "accounts@quillmark.example", "+91 80 5550 0316", "4312007816", "KKBK0008034")
@@ -338,6 +348,6 @@ if __name__ == "__main__":
 
     r = india(17, "27", "ZZZCR5717B", "Rivanta Trade Links Pvt Ltd", "Rivanta", "Office 6, Kurla West", "Mumbai", "400070", "V. Nair", "rivanta.trade@example.com", "+91 22 5550 0317", "7012330317", "YESB0000991") | {"tax_id": "27RIVANTA57171Z", "pan": "RIVAN5717"}
     save("17_no_identity", r, {"tax": lambda p: tax(p, r), "pan": lambda p: pan(p, r), "bank": lambda p: cheque(p, r)})
-    more_cases()
+    more_cases(); unlisted()
     (OUT.parent / "data" / "demo_registry.json").write_text(json.dumps(REGISTRY, indent=1))
     print(len(list(OUT.rglob("*.pdf"))), "documents for", len(list(OUT.iterdir())), "test cases")
