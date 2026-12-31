@@ -1,4 +1,5 @@
-# Free, no card. It sleeps after 15 minutes without visitors, and the next visitor waits about a minute.
+# Free, no card. A free server sleeps after 15 minutes without visitors, so app/serve.py visits its own address every 10.
+# That uses about 744 of the 750 free hours in a month, so keep only one free web service in the workspace.
 # DATABASE_URL keeps records when it sleeps. Use the internal URL of a Render Postgres database.
 # TEAM_PASSWORD is needed: without it nobody can open the team dashboard.
 # Optional keys (DATABASE_URL, GEMINI_API_KEY, CASHFREE_CLIENT_ID, CASHFREE_CLIENT_SECRET) go in the Render dashboard, under Environment. Never here.

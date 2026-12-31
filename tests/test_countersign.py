@@ -1,3 +1,4 @@
+import threading
 import io, json, os, sys, tempfile
 from datetime import date
 from pathlib import Path
@@ -358,3 +359,14 @@ def test_figures_add_up(c):
     assert sum(p["stopped"] for p in x["path"]) + x["outcomes"]["approved"] == 6 and sum(d["count"] for d in x["days"]) == 6 and a["vendors"]["total"] == 0 and a["tests"]["total"] == 6
     assert next(y for y in x["reasons"] if y["title"] == "Document expired")["approved"] == 1 and c.get("/api/team/process").json()["figures"]["total"] == 6
 def test_figures_with_nothing(): x = analytics.figures([]); assert x["total"] == 0 and x["reasons"] == [] and len(x["days"]) == 14
+
+
+# ---- starting up on the hosting server
+def test_visitors_see_a_page_while_the_server_starts(monkeypatch):
+    from app import serve
+    monkeypatch.setattr(serve, "_real", None); monkeypatch.setattr(serve, "begin", lambda: None)
+    with TestClient(serve.app) as t:
+        r = t.get("/"); assert r.status_code == 200 and "loads by itself" in r.text and 'http-equiv="refresh"' in r.text and "no-store" in r.headers["cache-control"]
+        assert "loads by itself" in t.get("/team").text and t.get("/api/health").status_code == 503
+        threading.Timer(0.5, lambda: setattr(serve, "_real", app)).start(); assert t.get("/api/portal/home").status_code == 200  # waits instead of failing
+        assert t.get("/api/health").status_code == 200 and "portal.js" in t.get("/").text
