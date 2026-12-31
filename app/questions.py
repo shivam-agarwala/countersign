@@ -162,7 +162,7 @@ def documents(f, kind="new"):
     if kind != "bank_change":
         if f["no_tax_id"] != "yes": out["tax"] = ("must", "Confirms your legal name and active registration.")
         if home(f): out["pan"] = ("must", "Confirms your tax identity.")
-    out["bank"] = ("must", "Confirms the account belongs to your business.")
+    out["bank"] = ("must", "It shows that the account belongs to your business.")
     if third_party(f) and f["payee"] in ("finance", "group"): out["payee_letter"] = ("must", "Required because payment goes to another company.")
     if kind == "bank_change": return out
     if f["msme"] == "yes": out["msme"] = ("must", "Required for registered enterprises.")

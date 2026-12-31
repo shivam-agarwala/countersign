@@ -451,3 +451,17 @@ def test_a_changed_test_vendor_is_not_a_test():
     f, files = api.pack("01_clean"); assert api.untouched("01_clean", f, files) and not api.untouched("01_clean", f | {"legal_name": "Somebody Else Pvt Ltd"}, files) and not api.untouched("01_clean", f, {})
 def test_there_are_a_hundred(): assert len(CASES) == 100
 def test_every_claim_beside_a_question_is_for_a_real_question(): assert set(Q.CHECKED) <= set(Q.FIELDS)
+
+
+def test_an_older_copy_is_brought_up_to_date(monkeypatch):
+    """A copy opened before the rules changed shows today's results, and keeps its links and whatever a person did."""
+    monkeypatch.setenv("SEED", "on"); ws = "7" * 32; store.ensure_workspace(ws); find = lambda k: next(r for r in store.list_runs(ws) if r["sample"] == k)
+    old = find("d_north_south"); store.save_run(old | {"first": {"status": "pending", "waiting": "us", "lead": "near_name"}, "decision": old["decision"] | {"waiting_on": "us"}})
+    touched = find("v_foreign"); store.save_run(touched | {"review": {"action": "approve", "reason": "Called them", "confirmed": True, "by": "Asha", "at": 1}, "status": "approved"})
+    v = find("a_other_bank"); store.db.delete("vendor", ws, v["vendor_id"]); store.db.put("vendor", ws, "V-120", {"vendor_id": "V-120", "status": "approved", "run_id": v["id"], "history": [], "legal_name": "x"}); store.save_run(v | {"vendor_id": "V-120"})
+    changed = find("05_wrong_document"); store.save_run(changed | {"id": "f" * 12, "token": "t9", "sample": "a_llp", "first": {"status": "pending", "waiting": "us", "lead": "holder"}})
+    store.db.put("workspace", ws, ws, {"at": 1, "invite": "keepme"}); before = len(store.list_runs(ws)); store.ensure_workspace(ws)
+    now = find("d_north_south"); assert (now["id"], now["token"], round(now["created"])) == (old["id"], old["token"], round(old["created"])) and now["decision"]["waiting_on"] == "vendor" and now["first"]["waiting"] == "vendor"
+    assert find("v_foreign")["review"]["by"] == "Asha" and store.get_vendor(ws, "V-120")["legal_name"] == v["form"]["legal_name"] and "V-120" in find("a_other_bank")["log"][-1]["text"]
+    assert store.get_run(ws, "f" * 12)["sample"] is None and len(store.list_runs(ws)) == before and store.db.get("workspace", ws, ws)["invite"] == "keepme"
+    assert all(c["last"]["ok"] for c in api.handle(ws, "GET", "tests", side="team")["cases"] if c["last"])

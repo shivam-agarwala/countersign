@@ -2,6 +2,7 @@
 DATABASE_URL is set. Each browser gets its own workspace, so visitors never see or disturb each other's work."""
 import csv, hashlib, json, os, secrets, sqlite3, threading, time, uuid
 from pathlib import Path
+from .testpacks import CASES, result
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA, SAMPLES = ROOT / "data", ROOT / "samples"
@@ -89,20 +90,50 @@ STAFF = _csv("staff.csv")
 SEED = DATA / "seed.json"  # applications already processed, so a new workspace opens with a history
 
 
+SEED_VERSION = hashlib.sha256(SEED.read_bytes()).hexdigest()[:12] if SEED.exists() else ""
+
+
 def ensure_workspace(ws):
-    if db.get("workspace", ws, ws): return
+    seeded = SEED_VERSION if os.getenv("SEED") != "off" else ""
+    if (w := db.get("workspace", ws, ws)) and w.get("seed", "") == seeded: return
     with _lock:
-        if db.get("workspace", ws, ws): return
-        for v in _csv("vendors.csv"): db.put("vendor", ws, v["vendor_id"], v | {"history": []})
-        db.put("workspace", ws, ws, {"at": time.time()})
-        if SEED.exists() and os.getenv("SEED") != "off":
-            d = json.loads(SEED.read_text()); ids = {}
-            for r in d["runs"]:
-                ids[r["id"]] = r["id"] = uuid.uuid4().hex[:12]; back = time.time() - r.pop("ago") - r["created"]; r["token"] = secrets.token_urlsafe(18)
-                for k in ("created", "updated"): r[k] += back
-                for l in r["log"]: l["at"] += back
-                save_run(r | {"ws": ws})
-            for v in d["vendors"]: db.put("vendor", ws, v["vendor_id"], v | {"run_id": ids[v["run_id"]]})
+        w = db.get("workspace", ws, ws)
+        if w and w.get("seed", "") == seeded: return
+        if not w:
+            for v in _csv("vendors.csv"): db.put("vendor", ws, v["vendor_id"], v | {"history": []})
+        if seeded: d = json.loads(SEED.read_text()); refresh(ws, d) if w else opening(ws, d)
+        db.put("workspace", ws, ws, (w or {"at": time.time()}) | {"seed": seeded})
+
+
+def _place(ws, r, id, token, created):
+    """Puts one opening application into a workspace, with its times moved so that it was received at `created`."""
+    back = created - r["created"]
+    save_run(r | {"ws": ws, "id": id, "token": token, "created": created, "updated": r["updated"] + back, "log": [l | {"at": l["at"] + back} for l in r["log"]]})
+
+
+def opening(ws, d):
+    ids = {}
+    for r in d["runs"]: ids[r["id"]] = id = uuid.uuid4().hex[:12]; _place(ws, {k: v for k, v in r.items() if k != "ago"}, id, secrets.token_urlsafe(18), time.time() - r["ago"])
+    for v in d["vendors"]: db.put("vendor", ws, v["vendor_id"], v | {"run_id": ids[v["run_id"]]})
+
+
+def refresh(ws, d):
+    """The rules have changed since this workspace was opened. Its opening applications were decided by the old rules, so they
+    are replaced by the same ones decided by today's. Anything a person has acted on, and every real application, stays as it is."""
+    alone = lambda r: r["kind"] == "new" and not r["review"] and not r["rounds"] and not r["asked"] and r["status"] in ("approved", "pending", "rejected")
+    mine, cards = {}, {v["run_id"]: v for v in d["vendors"]}
+    for r in list_runs(ws):
+        if r["sample"]: mine.setdefault(r["sample"], []).append(r)
+    for n in d["runs"]:
+        old = mine.get(n["sample"], [])
+        if len(old) != 1 or not alone(old[0]) or bool(old[0]["vendor_id"]) != bool(n["vendor_id"]): continue
+        o = mine.pop(n["sample"])[0]; was, no = n["vendor_id"], o["vendor_id"]; have = get_vendor(ws, no) if no else None
+        if no and (not have or have["history"] or have.get("run_id") != o["id"]): continue
+        r = {k: v for k, v in n.items() if k != "ago"} | {"vendor_id": no, "log": [l | {"text": l["text"].replace(was, no) if was else l["text"]} for l in n["log"]]}
+        _place(ws, r, o["id"], o["token"], o["created"])
+        if no: db.put("vendor", ws, no, cards[n["id"]] | {"vendor_id": no, "run_id": o["id"]})
+    for r in (r for rs in mine.values() for r in rs):  # any other test result from before no longer says anything about today's rules
+        if r["first"] and not (r["sample"] in CASES and result(CASES[r["sample"]], r["first"])): save_run(r | {"sample": None})
 
 
 def reset(ws):

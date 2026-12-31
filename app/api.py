@@ -182,7 +182,7 @@ def identify(ws, b, files):
     except reader.UnreadableDocument as e: return {"slot": None, "problem": str(e)}
     v = papers[0]; also = [t for t in dict.fromkeys(p["doc_type"] for p in papers) if t in Q.DOCS]
     t = v["doc_type"]; old = next((c["detail"] for c in rules.check_dates({t: v}) if c["id"] == "expired"), None) if t in Q.DOCS else None
-    return {"also": also if len(also) > 1 else [], "slot": t if t in Q.DOCS else None, "label": Q.DOCS[t][0] if t in Q.DOCS else None, "problem": old and old.replace("Expired", "This document expired").replace("It expired", "This document expired")}
+    return {"also": also if len(also) > 1 else [], "slot": t if t in Q.DOCS else None, "label": Q.DOCS[t][0] if t in Q.DOCS else None, "problem": old and "This document expired" + old.split(" expired")[-1]}
 
 
 # ---------------------------------------------------------------- the test suite

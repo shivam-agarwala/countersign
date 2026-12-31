@@ -32,6 +32,7 @@ def check(id, title, status, detail, ask=None, fields=(), docs=(), **facts):
 def kind_name(k): return I.ENTITY[k].lower().replace("llp", "LLP") if k in I.ENTITY and k != "other" else "another type of business"
 def doc(k): return DOCS[k][0]
 def Doc(k): return doc(k)[0].upper() + doc(k)[1:]
+def low(x): return x if x[1:2].isupper() else x[0].lower() + x[1:]  # "account number" inside a sentence, but still "IFSC"
 def listed(xs): xs = list(xs); return xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + " and " + xs[-1]
 
 
@@ -78,7 +79,7 @@ def bank_problem(f):
     """Does this IFSC belong to the bank the vendor chose?"""
     c = squash(f["bank_code"])[:4]; real, chosen = banks.bank_of(c), banks.LISTED.get(f["bank_name"])
     if c in banks.MERGED: old, new = banks.MERGED[c]; return f"{old} is now part of {new} and its old codes no longer work. Enter the new IFSC from your {new} cheque book or passbook."
-    if chosen and c != f["bank_name"]: return f"This IFSC belongs to {real or 'a different bank'}, but you selected {chosen}. A {chosen} IFSC starts with {f['bank_name']}."
+    if chosen and c != f["bank_name"]: return f"This IFSC belongs to {real or 'a different bank'}, but you selected {chosen}. The IFSC of any {chosen} branch starts with {f['bank_name']}."
 
 
 def check_form(f, kind="new"):
@@ -86,7 +87,7 @@ def check_form(f, kind="new"):
     gone = [k for k in need if not f[k] and k != "payee"]  # a missing explanation of the payee is judged with the bank account
     bad, out = format_problems(f), []
     names = [label(k, f) if not k.startswith("d_") else "the declarations" for k in gone]; names = list(dict.fromkeys(names))
-    out.append(check("complete", "Required information", "vendor", f"Missing: {listed(names)}.", f"Fill in: {listed(names)}.", gone) if gone else check("complete", "Required information", "pass", f"All {len(need)} required answers received."))
+    out.append(check("complete", "Required information", "vendor", f"Missing: {listed(names)}.", " ".join(filter(None, [f"Fill in: {listed(fill)}." if (fill := [n for n in names if n != "the declarations"]) else "", "Read and accept the declarations." if "the declarations" in names else ""])), gone) if gone else check("complete", "Required information", "pass", f"All {len(need)} required answers received."))
     pan_ok, gst_ok = home(f) and I.valid_pan(f["pan"]), home(f) and f["tax_id"] and "tax_id" not in bad
     for k, e in bad.items():
         if k == "tax_id" and pan_ok: e += " " + I.gstin_slip(f["tax_id"], f["pan"]) + ""
@@ -104,7 +105,7 @@ def file_documents(f, docs, kind="new"):
     for slot, d in docs.items():
         if slot == "support":  # theirs to add, never ours to judge
             out.append(check("support", "Supporting document", "info", "It could not be opened." if d.get("error") else "Attached by the vendor. Kept for the reviewer, and not used for the decision.")); continue
-        if d.get("error"): out.append(check("unreadable", Doc(slot), "vendor", d["error"], f"Upload a clearer copy of your {doc(slot)}.", docs=[slot])); continue
+        if d.get("error"): out.append(check("unreadable", Doc(slot), "vendor", d["error"], f"Upload your {doc(slot)} again, without a password." if "password" in d["error"] else f"Upload a clearer copy of your {doc(slot)}.", docs=[slot])); continue
         t = what(d)
         if slot != "extra" and t in wanted and (t not in by or slot == t): by[t] = slot
     unread = {s for s, d in docs.items() if d.get("error")}
@@ -129,7 +130,7 @@ def check_dates(ev, today=None):
         until = parse_date(v.get("valid_until"))
         if not until: continue
         day = f"{date.fromisoformat(until).day} {date.fromisoformat(until):%B %Y}"
-        if until < today.isoformat(): out.append(check("expired", Doc(t), "vendor", f"It expired on {day}.", f"Your {doc(t)} expired on {day}. Upload the current one.", docs=[t]))
+        if until < today.isoformat(): out.append(check("expired", Doc(t), "vendor", f"The {doc(t)} expired on {day}.", f"Your {doc(t)} expired on {day}. Upload the current one.", docs=[t]))
         elif until < (today + timedelta(days=30)).isoformat(): out.append(check("expiring", Doc(t), "info", f"Valid, expiring on {day}. Request the renewal before that date."))
         else: out.append(check("in_date", Doc(t), "pass", f"Valid until {day}."))
     return out
@@ -149,7 +150,7 @@ def check_identity(f, ev):
         return [check("no_identity", "Valid tax identity", "reject", f"Neither the {what} is valid, and no document shows a valid one. The business cannot be verified." if home(f) else f"The {what} is not valid, and no document shows a valid one. The business cannot be verified.")]
     if not home(f): return [check("identity", "Tax identity", "info", f"Tax number format verified for {I.COUNTRIES[f['country']][0]}. Vendors outside India require manual sign-off.")]
     out, pan = [], f["pan"] if I.valid_pan(f["pan"]) else None
-    if f["no_tax_id"] == "yes": out.append(check("no_gstin", "No GSTIN", "person" if ev.get("declaration") else "info", f"{f['legal_name'] or 'The vendor'} declares that it is not registered for GST. Exemption to be confirmed."))
+    if f["no_tax_id"] == "yes": out.append(check("no_gstin", "No GSTIN", "person" if ev.get("declaration") else "info", f"{f['legal_name'] or 'The vendor'} has signed a declaration of no GST registration. Exemption to be confirmed."))
     elif not f["tax_id"] or I.valid_tax_id("IN", f["tax_id"]): out.append(check("identity", "PAN inside the GSTIN", "info", "Pending a valid GSTIN."))
     elif pan:
         inside = I.pan_in(f["tax_id"])
@@ -160,7 +161,7 @@ def check_identity(f, ev):
                              f"Your GSTIN and PAN belong to two different businesses. The GSTIN contains PAN {inside}, and you entered PAN {pan}. Provide the GSTIN, PAN and documents of the business that will invoice us.", ["legal_name", "entity_type", "tax_id", "pan"], ["tax", "pan"]))
     if pan:
         k = I.PAN_KIND.get(squash(pan)[3], "other")
-        if k != f["entity_type"] and f["entity_type"]: out.append(check("entity", "Type of business", "vendor", f"The form says {kind_name(f['entity_type'])}, but the PAN is registered to a {kind_name(k)}.", f"You chose {kind_name(f['entity_type'])}, but your PAN is for {kind_name(k)}. Correct the entry or send the matching document.", ["entity_type", "pan"], ["pan"]))
+        if k != f["entity_type"] and f["entity_type"]: out.append(check("entity", "Type of business", "vendor", f"The form says {kind_name(f['entity_type'])}, but the PAN is registered to a {kind_name(k)}.", f"You chose {kind_name(f['entity_type'])}, but your PAN belongs to a {kind_name(k)}. Correct the entry or send the matching document.", ["entity_type", "pan"], ["pan"]))
         elif f["entity_type"]: out.append(check("entity", "Type of business", "pass", f"The PAN confirms {kind_name(k)}."))
     st, near = I.state_of(f["tax_id"]) if f["tax_id"] and not I.valid_tax_id("IN", f["tax_id"]) else None, I.pin_states(f["postcode"])
     if st and near:
@@ -213,7 +214,7 @@ def compare(f, ev):
         if not v["legal_name"]: out.append(check("paper_name", Doc(t), "person", f"No business name could be read from the {doc(t)}. Manual check required."))
         elif matches(v["legal_name"], f["legal_name"]) or (f["trade_name"] and matches(v["legal_name"], f["trade_name"])) or matches(v["legal_name"], (ev.get("tax") or {}).get("legal_name")): out.append(check("paper_name", Doc(t), "pass", f"Issued to {v['legal_name']}."))
         elif same_name(v["legal_name"], f["legal_name"]) == "near": out.append(check("paper_name", Doc(t), "vendor", f"Issued to {v['legal_name']}, the application says {f['legal_name']}. They differ by {difference(f['legal_name'], v['legal_name'])}.", f"The name on your {doc(t)} ({v['legal_name']}) does not match the name you entered ({f['legal_name']}). Check both, re-enter the name carefully, or upload the correct document.", ["legal_name"], [t], near=True))
-        else: out.append(check("paper_name", Doc(t), "vendor", f"It is for {v['legal_name']}, not {f['legal_name']}.", f"Your {doc(t)} is for {v['legal_name']}. Send the one for {f['legal_name']}.", docs=[t]))
+        else: out.append(check("paper_name", Doc(t), "vendor", f"The {doc(t)} is for {v['legal_name']}, not {f['legal_name']}.", f"Your {doc(t)} is for {v['legal_name']}. Send the one for {f['legal_name']}.", docs=[t]))
     return out + check_dates(ev) or [check("compare", "Form against documents", "info", "No valid documents to compare yet.")]
 
 
@@ -234,8 +235,8 @@ def check_bank(f, ev, branch=None):
     if b:
         for k in ("account_number", "bank_code"):
             lab = label(k, f)
-            if not b[k]: out.append(check("bank_" + k, lab, "person", f"No {lab} could be read from the proof of account."))
-            elif f[k] and not same(k, b[k], f[k]): out.append(check("bank_" + k, lab, "vendor", f"The form says {f[k]}, the proof of account says {b[k]}.", f"The {lab} you entered ({f[k]}) is not the one on your bank document ({b[k]}). Correct the entry or send the matching document.", [k], ["bank"]))
+            if not b[k]: out.append(check("bank_" + k, lab, "person", f"No {low(lab)} could be read from the proof of account."))
+            elif f[k] and not same(k, b[k], f[k]): out.append(check("bank_" + k, lab, "vendor", f"The form says {f[k]}, the proof of account says {b[k]}.", f"The {low(lab)} you entered ({f[k]}) is not the one on your bank document ({b[k]}). Correct the entry or send the matching document.", [k], ["bank"]))
         if not out: out.append(check("bank_numbers", "Account details", "pass", "The account number and bank code match the proof of account."))
         if b["account_holder"] and f["account_holder"] and not matches(b["account_holder"], f["account_holder"]) and not (owns_account(b["account_holder"], f) and owns_account(f["account_holder"], f)):
             out.append(check("bank_holder", "Account holder on document", "vendor", f"The form says {f['account_holder']}, the proof of account says {b['account_holder']}.", f"You entered {f['account_holder']} as the account holder, but your bank document shows {b['account_holder']}. Correct the entry or send the matching document.", ["account_holder", "payee", "payee_reason"], ["bank"]))
@@ -374,7 +375,7 @@ def decide(f, checks, round_no, policy, kind="new", allowance=0):
     pick = lambda s: sorted((c for c in checks if c["status"] == s), key=rank)
     clean = not pick("vendor") and not pick("reject"); actions = {}
     if kind == "bank_change" and clean:
-        actions["bank_change"] = f"Call {f['legal_name']} on {f['_old']['phone']}, the number we had before this request. Not one from the request."
+        actions["bank_change"] = f"Call {f['legal_name']} on {f['_old']['phone']}, the number we had before this request. Do not use a number from the request."
         checks.append(check("bank_change", "Phone confirmation", "person", f"The documents and bank record agree. Confirmation by phone on {f['_old']['phone']}, the number on file, is required for every change of bank account."))
     if kind == "new" and clean:
         if not home(f): actions["signoff"] = "Confirm the company on its national register, then approve."; checks.append(check("signoff", "Vendor outside India", "person", "All available checks passed. The bank account must be confirmed manually for vendors outside India."))

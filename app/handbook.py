@@ -14,7 +14,7 @@ STAGE = {
     "bank": ("Checks the bank account", "The account is in the vendor's own name, matches the proof of account, and the branch exists.", "A slip goes back to the vendor. Somebody else's account goes to a reviewer."),
     "known": ("Searches our own records", "The vendor, its owners, phone and account are compared with our vendors, blocked vendors and employees.", "The PAN, tax number or account of a blocked vendor is rejected. Any other link goes to a reviewer."),
     "outside": ("Confirms with outside records", "The tax register, the bank and the sanctions lists confirm the details.", "A reviewer decides. A cancelled registration is rejected, and a slip goes back to the vendor."),
-    "decide": ("Decides", "Everything found so far. The most serious finding decides the status.", "With nothing open, the vendor is approved."),
+    "decide": ("Decides", "Everything found so far. With nothing open, the vendor is approved.", "The most serious finding decides: the vendor corrects it, a reviewer decides, or the application is rejected."),
 }
 # Why a person and not a rule. (when, why it cannot be automatic, examples)
 PERSON = [
