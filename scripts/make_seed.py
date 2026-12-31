@@ -5,7 +5,7 @@ from pathlib import Path
 os.environ |= {"COUNTERSIGN_VAR": tempfile.mkdtemp(), "SEED": "off", "STAGE_PAUSE_MS": "0"}; os.environ.pop("DATABASE_URL", None)
 ROOT = Path(__file__).resolve().parent.parent; sys.path.insert(0, str(ROOT))
 from app import api, pipeline, store
-HOURS = [("a_real_layout", 98), ("03_owner_named_account", 95), ("04_linked_to_blocked", 74), ("a_reseller", 71), ("08_stolen_identity", 49), ("d_north_south", 46), ("v_cancelled_register", 27), ("05_wrong_document", 25), ("a_other_bank", 22), ("10_expired_licence", 5), ("v_foreign", 3)]  # oldest first
+HOURS = [("a_real_layout", 98), ("03_owner_named_account", 95), ("04_linked_to_blocked", 74), ("a_reseller", 71), ("08_stolen_identity", 49), ("d_north_south", 46), ("v_cancelled_register", 27), ("05_wrong_document", 25), ("a_other_bank", 22), ("d_renamed", 5), ("v_foreign", 3)]  # oldest first
 pipeline.submit = pipeline.process; ws, runs, vendors = "5" * 32, [], []
 
 

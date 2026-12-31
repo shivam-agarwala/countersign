@@ -16,7 +16,7 @@ the vendor carries on. A link our records show but the vendor denied is a false 
 import re
 from datetime import date, timedelta
 from . import abroad, banks, identity as I
-from .names import difference, matches, nearly_owns, owns_account, same_name
+from .names import difference, is_vendor, matches, nearly_owns, owns_account, same_name, was
 from .questions import DOCS, PAYEE, documents, fields, home, label, third_party
 from .util import account, canon, parse_date, squash
 
@@ -173,6 +173,7 @@ def check_identity(f, ev):
 def _name_check(id, title, f, shown, slot, other=None):
     """other is the name on the tax registration, when a different paper is being checked."""
     if not I.has_latin(f["legal_name"]): return check(id, title, "info", f"The {doc(slot)} shows {shown}. Compared once the name is entered in English letters.")
+    if was(shown, f): return check(id, title, "pass", f"The {doc(slot)} shows {shown}, the earlier name of the business.")
     how = "exact" if matches(shown, f["legal_name"]) else same_name(f["legal_name"], shown)
     if how == "exact": return check(id, title, "pass", f"The {doc(slot)} shows {shown}.")
     if how == "near":
@@ -212,7 +213,7 @@ def compare(f, ev):
     for t, v in ev.items():  # every other paper must at least be about this vendor
         if t in CORE: continue
         if not v["legal_name"]: out.append(check("paper_name", Doc(t), "person", f"No business name could be read from the {doc(t)}. Manual check required."))
-        elif matches(v["legal_name"], f["legal_name"]) or (f["trade_name"] and matches(v["legal_name"], f["trade_name"])) or matches(v["legal_name"], (ev.get("tax") or {}).get("legal_name")): out.append(check("paper_name", Doc(t), "pass", f"Issued to {v['legal_name']}."))
+        elif is_vendor(v["legal_name"], f) or (f["trade_name"] and matches(v["legal_name"], f["trade_name"])) or matches(v["legal_name"], (ev.get("tax") or {}).get("legal_name")): out.append(check("paper_name", Doc(t), "pass", f"Issued to {v['legal_name']}."))
         elif same_name(v["legal_name"], f["legal_name"]) == "near": out.append(check("paper_name", Doc(t), "vendor", f"Issued to {v['legal_name']}, the application says {f['legal_name']}. They differ by {difference(f['legal_name'], v['legal_name'])}.", f"The name on your {doc(t)} ({v['legal_name']}) does not match the name you entered ({f['legal_name']}). Check both, re-enter the name carefully, or upload the correct document.", ["legal_name"], [t], near=True))
         else: out.append(check("paper_name", Doc(t), "vendor", f"The {doc(t)} is for {v['legal_name']}, not {f['legal_name']}.", f"Your {doc(t)} is for {v['legal_name']}. Send the one for {f['legal_name']}.", docs=[t]))
     return out + check_dates(ev) or [check("compare", "Form against documents", "info", "No valid documents to compare yet.")]
@@ -261,6 +262,20 @@ def check_bank(f, ev, branch=None):
         out.append(check("bank_country", "Country of the bank", "person", f"The vendor is in {I.COUNTRIES[f['country']][0]}, but the account is in {I.BANK_COUNTRIES[f['bank_country']]}. Reason given: {f['bank_country_reason'] or 'none'}."))
     if f.get("_old") and account(f["_old"]["account_number"]) == account(f["account_number"]): out.append(check("same_account", "New account", "vendor", "The account provided is already on record.", "The account you provided is already on record. Enter the new account number.", ["account_number", "bank_code"], ["bank"]))
     return out
+
+
+# =====================================================================  WHEN THE VENDOR SAYS THAT NOTHING IS WRONG
+# A difference is not always a mistake. These are the ones a vendor may explain instead of correcting.
+EXPLAINABLE = {"tax_name", "pan_name", "paper_name", "near_name", "bank_holder", "entity", "state"}
+EXPLAIN = {"renamed": "Our business has changed its name", "short": "Our name is shortened or spelt differently on a document", "other": "Another reason"}
+
+
+def check_explanation(e, f, proved):
+    """An explanation is tested, never simply believed. Either way a person confirms it before anybody is paid."""
+    said = f" The vendor wrote: \"{e['text']}\"" if e["text"] else ""
+    if e["why"] != "renamed": return check("explained", "Vendor's explanation", "person", f"The vendor says the details are correct. {EXPLAIN[e['why']]}.{said}")
+    if proved: return check("renamed", "Change of name", "person", f"The business was called {e['old']} before. The document attached shows both names, so documents in the earlier name are accepted as belonging to {f['legal_name']}.{said}")
+    return check("explained", "Vendor's explanation", "person", f"The vendor says the business was called {e['old']} before, but the document attached does not show both names.{said}")
 
 
 # =====================================================================  CREDIBILITY
@@ -316,12 +331,12 @@ def check_outside(f, x):
     if t["state"] == "found":
         if any(q in (t.get("status") or "").lower() for q in ("cancel", "suspend", "inactive")): out.append(check("register_status", "Tax register", "reject", say(t, f"The register shows this registration as {t['status']}.")))
         elif not t.get("legal_name"): out.append(check("register_name", "Tax register", "info" if not home(f) else "person", say(t, "The number is registered and active, but the register does not share the name.")))
-        elif matches(t["legal_name"], f["legal_name"]): out.append(check("register_name", "Tax register", "pass", say(t, f"Registered to {t['legal_name']}, {(t.get('status') or 'status not given').lower()}.")))
+        elif is_vendor(t["legal_name"], f): out.append(check("register_name", "Tax register", "pass", say(t, f"Registered to {t['legal_name']}, {(t.get('status') or 'status not given').lower()}.")))
         else: out.append(check("register_name", "Tax register", "person", say(t, f"The register lists this number as {t['legal_name']}, not {f['legal_name']}.")))
     elif t["state"] == "missing": out.append(check("register_missing", "Tax register", "person", say(t, "The register has no such number. Verify the document with the issuing authority.")))
     if b["state"] == "valid":
         if not b["name"]: out.append(check("bank_no_name", "Name at the bank", "person", say(b, "The account exists, but the bank did not return a name.")))
-        elif owns_account(b["name"], f): out.append(check("bank_real_name", "Name at the bank", "pass", say(b, f"The bank has this account under {b['name']}.")))
+        elif owns_account(b["name"], f): out.append(check("bank_real_name", "Name at the bank", "pass", say(b, f"The bank has this account under {b['name']}" + (", the earlier name of the business." if was(b["name"], f) else ".")), early=was(b["name"], f)))
         elif third_party(f) and matches(b["name"], f["account_holder"]): out.append(check("bank_real_name", "Name at the bank", "pass", say(b, f"The bank has this account under {b['name']}, the company they asked us to pay.")))
         elif nearly_owns(b["name"], f): out.append(check("near_name", "Name at the bank", "vendor", say(b, f"The bank has this account under {b['name']}, and the vendor is {f['legal_name']}. They differ by {difference(f['legal_name'], b['name'])}. It may be a slip, or another business."),
                                                          "The account details you entered do not match the bank's records. Re-enter them carefully, exactly as printed on your bank document, and upload a recent bank letter or statement.", ["account_holder", "account_number", "bank_code"], ["bank"], near=True))
@@ -353,12 +368,14 @@ WORRIES = {  # id: (headline, who settles it, what they do)
     "blocked_phone": ("Shares a phone with a blocked vendor", "Compliance", "Establish how the two businesses are connected."),
     "staff": ("Undeclared relationship with an employee", "Compliance", "Confirm the relationship with the employee and the vendor separately."),
     "holder": ("Bank account not in the vendor's name", "Compliance", "Request an account in the name of the business, or evidence for this one."),
-    "near_name": ("Account name does not match", "Procurement", "The vendor has already been asked once. Confirm the exact name with the bank or by phone using contact details from another source. Approve only if it is the same business."),
     "bank_real_name": ("Bank record shows a different account holder", "Compliance", "Do not pay this account. Contact the company using contact details from another source."),
     "bank_blocked": ("Account restricted by the bank", "Compliance", "Request a different account in the name of the business."),
     "bank_no_name": ("Account holder not confirmed by the bank", "Procurement", "Confirm the account holder by phone using contact details from another source."),
     "register_name": ("Tax register shows a different name", "Compliance", "Contact the company using contact details from another source."),
     "register_missing": ("Not found on the tax register", "Compliance", "Verify the number on the official register."),
+    "renamed": ("Business has changed its name", "Compliance", "Confirm the new name and the bank account by phone using contact details from another source. Then approve."),
+    "explained": ("Vendor has explained a difference", "Procurement", "Read the explanation and confirm it with the vendor by phone. Approve only if it is the same business."),
+    "near_name": ("Account name does not match", "Procurement", "The vendor has already been asked once. Confirm the exact name with the bank or by phone using contact details from another source. Approve only if it is the same business."),
     "bank_country": ("Bank account is in another country", "Compliance", "Assess the reason given and request evidence if needed."),
     "third_party": ("Payment to a third party", "Procurement", "Confirm the arrangement by phone using contact details from another source."),
     "traceable": ("A value could not be confirmed on the page", "Procurement", "Compare the document with the form."),
@@ -391,6 +408,7 @@ def decide(f, checks, round_no, policy, kind="new", allowance=0):
     status = "rejected" if rejects else "pending" if persons or asks else "approved"
     lead = (rejects or persons or asks or [None])[0]
     waiting = None if status != "pending" else "us" if persons else "vendor"
+    if lead and lead["id"] == "renamed" and any(c["facts"].get("early") for c in checks): lead["detail"] += " The bank still has the account in the earlier name."
     conditions = [c["facts"]["condition"] for c in checks if c["facts"].get("condition")]
     if status == "approved": headline, reason, owner, action = "All checks passed", f"The application, documents, tax register and bank records match for {f['legal_name']}." if f["tax_id"] else f"The application, documents and bank records match for {f['legal_name']}.", "Procurement", "Vendor is active and can receive purchase orders."
     else:
@@ -431,8 +449,8 @@ def matrix(f, ev, x=None, kind="new"):
     rows, t, p, b = [], ev.get("tax") or {}, ev.get("pan") or {}, ev.get("bank") or {}
     g, k = (x or {}).get("tax") or {}, (x or {}).get("bank") or {}
     def row(title, claim, cells, how=lambda a, b: canon(a) == canon(b)):
-        rows.append({"label": title, "claim": claim or "", "cells": {c: {"value": v, "ok": bool(how(v, claim))} for c, v in cells.items() if v}})
-    name = lambda a, b: matches(a, b)
+        rows.append({"label": title, "claim": claim or "", "cells": {c: {"value": v, "ok": bool(how(v, claim)), "was": title in ("Legal name", "Account holder") and was(v, f)} for c, v in cells.items() if v}})
+    name = lambda a, b: is_vendor(a, f)
     if kind == "new":
         row("Legal name", f["legal_name"], {"tax": t.get("legal_name"), "pan": p.get("legal_name"), "outside": g.get("legal_name")}, name)
         if f["no_tax_id"] != "yes": row(label("tax_id", f), f["tax_id"], {"tax": t.get("tax_id"), "outside": {"found": f["tax_id"], "missing": "Not found"}.get(g.get("state"))})

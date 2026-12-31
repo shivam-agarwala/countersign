@@ -6,7 +6,7 @@ from statistics import mean, median
 from . import pipeline, rules, store
 
 SIDE = {**{i: "A risk was stopped" for i in ("blocked", "sanctions", "shared_account", "blocked_owner", "blocked_phone", "staff", "holder", "bank_real_name", "bank_blocked", "register_name", "register_missing", "register_status", "tax_status", "no_identity", "retry", "bank_country")},
-        **{i: "We had to confirm or decide" for i in ("existing", "bank_no_name", "third_party", "traceable", "rounds", "outside_off", "outside_down", "no_gstin", "bank_change", "signoff", "twin")}}  # the rest are mistakes by the vendor
+        **{i: "We had to confirm or decide" for i in ("existing", "bank_no_name", "third_party", "traceable", "rounds", "outside_off", "outside_down", "no_gstin", "bank_change", "signoff", "twin", "renamed", "explained")}}  # the rest are mistakes by the vendor
 BY_TITLE = {w[0]: SIDE.get(i, "The vendor made a mistake") for i, w in rules.WORRIES.items()}
 STAGE = {i: t for i, t, _ in pipeline.STAGES}
 BUSY = ("queued", "running")

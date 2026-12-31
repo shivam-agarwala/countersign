@@ -481,3 +481,29 @@ def test_two_reviews_cannot_create_the_same_vendor_twice(c):
     f, d = api.pack("v_not_connected"); ws = "9" * 32; store.ensure_workspace(ws); one, two = (store.get_run(ws, api.start(ws, f, d)["id"]) for _ in range(2))
     pipeline.review(one, "approve", "Confirmed by phone", True)
     with pytest.raises(ValueError, match="already an approved vendor"): pipeline.review(two, "approve", "Confirmed by phone", True)
+
+
+# ---------------------------------------------------------------- when the vendor is right and a document is out of date
+def explain(ws, key, e, sub="reply1"):
+    f, d = api.pack(key); r = store.get_run(ws, api.start(ws, f, d)["id"]); _, p = api.pack(key, sub); api.handle(ws, "POST", "track/" + r["token"], {"form": {"explain": e}}, p if e["why"] == "renamed" else {}, side="portal"); return store.get_run(ws, r["id"])
+def test_a_proved_change_of_name_changes_how_documents_are_read():
+    store.ensure_workspace("a1" * 16); r = explain("a1" * 16, "d_renamed", {"why": "renamed", "old": "Harkness Autoparts Private Limited", "text": ""}); d = r["decision"]
+    assert (r["status"], d["waiting_on"], d["lead"], d["owner"], d["other_issues"]) == ("pending", "us", "renamed", "Compliance", []) and "The bank still has the account in the earlier name" in d["reason"]
+    assert next(m for m in r["matrix"] if m["label"] == "Legal name")["cells"]["pan"]["was"]
+    with pytest.raises(ValueError, match="separately"): pipeline.review(r, "approve", "Looks fine", False)  # never on the certificate alone
+def test_a_third_name_is_still_a_problem():
+    store.ensure_workspace("a2" * 16); r = explain("a2" * 16, "d_renamed", {"why": "renamed", "old": "Some Other Name Pvt Ltd", "text": ""}); assert r["decision"]["lead"] in ("bank_real_name", "explained") and r["decision"]["waiting_on"] == "us" and not any(c["was"] for m in r["matrix"] for c in m["cells"].values())
+def test_what_an_explanation_needs():
+    store.ensure_workspace("a3" * 16); f, d = api.pack("d_renamed"); t = api.start("a3" * 16, f, d)["token"]; send = lambda e, files={}: api.handle("a3" * 16, "POST", "track/" + t, {"form": {"explain": e}}, files, side="portal")
+    assert api.handle("a3" * 16, "GET", "track/" + t, {}, {}, side="portal")["explain"]
+    for e, say in (({"why": "zzz"}, "Select"), ({"why": "renamed"}, "earlier name"), ({"why": "renamed", "old": "X Y"}, "Attach"), ({"why": "other", "text": "ok"}, "explain")):
+        with pytest.raises(api.Refused, match=say): send(e)
+def test_a_mistake_cannot_be_explained_away():
+    store.ensure_workspace("a4" * 16); f, d = api.pack("10_expired_licence"); t = api.start("a4" * 16, f, d)["token"]
+    assert api.handle("a4" * 16, "GET", "track/" + t, {}, {}, side="portal")["explain"] is None
+    with pytest.raises(api.Refused): api.handle("a4" * 16, "POST", "track/" + t, {"form": {"explain": {"why": "other", "text": "It is fine, please approve it"}}}, {}, side="portal")
+@pytest.mark.parametrize("a,b,how", [("Rao International Pvt Ltd", "RAO INTL PVT LTD", "near"), ("Lakshmi Engineering Works Pvt Ltd", "LAKSHMI ENGG WORKS PVT LTD", "near"), ("Shree Balaji International Packaging Solutions Pvt Ltd", "SHREE BALAJI INTERNATIONAL PACKAGING SOL", "near"), ("Bluestone Labs Pvt Ltd", "KESAR TECHNOLOGIES PVT LTD", "no"), ("Orchid Foods Pvt Ltd", "ORCHID FOODS LLP", "kind")])
+def test_shortened_names(a, b, how): assert names.same_name(a, b) == how
+def test_both_names_on_a_document():
+    ok = names.both_names; assert ok("changed from ORCHID FOODS PRIVATE LIMITED to NEW ORCHID FOODS PRIVATE LIMITED on 1 May", "Orchid Foods Pvt Ltd", "New Orchid Foods Pvt Ltd")
+    assert not ok("NEW ORCHID FOODS PRIVATE LIMITED", "Orchid Foods Pvt Ltd", "New Orchid Foods Pvt Ltd") and not ok("ORCHID FOODS PRIVATE LIMITED", "Orchid Foods Pvt Ltd", "Orchid Foods Private Limited") and not ok("", "A B", "C D")

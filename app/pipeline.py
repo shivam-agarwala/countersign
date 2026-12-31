@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar
 from . import banks, external, reader, rules, store
 from .extract import FIELDS as VALUES, NEEDS, extract, locate
-from .names import owns_account
+from .names import both_names, owns_account
 from .questions import DOCS, FIELDS, documents, home, label
 
 # Three checks, then a decision, cheapest first. Outside lookups can cost money, so they only run once the papers are in order.
@@ -67,14 +67,33 @@ def attach(run, files):
 def again(run, why): run |= _fresh(run["kind"]) | {"status": "queued", "updated": time.time()}; note(run, why); store.save_run(run); store.index_ref(run); submit(run); return run
 
 
+def explainable(run):
+    """May the vendor say that the details are right? Yes, when all that is open is a difference, or when a reviewer has asked."""
+    open_ = {c["id"] for c in open_checks(run, "vendor")}
+    return open_ <= rules.EXPLAINABLE and bool(open_ or run.get("asked"))
+
+
+def explanation(run, form, files):
+    if not isinstance(e := form.get("explain"), dict): return None
+    if not explainable(run): raise ValueError("Please correct the items listed.")
+    e = {k: " ".join(str(e.get(k) or "").split())[:400] for k in ("why", "old", "text")}
+    if e["why"] not in rules.EXPLAIN: raise ValueError("Select a reason.")
+    if e["why"] == "renamed" and not e["old"]: raise ValueError("Enter the earlier name of the business.")
+    if e["why"] == "renamed" and "extra" not in files: raise ValueError("Attach a document that shows both names.")
+    if e["why"] != "renamed" and len(e["text"]) < 10: raise ValueError("Please explain the reason in a few words.")
+    return e | {"ids": sorted({c["id"] for c in open_checks(run, "vendor")} | set((run.get("explained") or {}).get("ids", [])))}
+
+
 def correct(run, form, files):
     """The vendor answers. Only what we asked for can change, whatever else the request contains."""
-    asks = run["decision"]["asks"]; ok_f, ok_d = {k for a in asks for k in a["fields"]}, {k for a in asks for k in a["docs"]}
+    asks = run["decision"]["asks"]; ok_f, ok_d = {k for a in asks for k in a["fields"]}, {k for a in asks for k in a["docs"]}; told = explanation(run, form, files)
+    if told: ok_f, ok_d = set(), {"extra"}
     if ok_f & {"account_holder"}: ok_f |= {"payee", "payee_reason"}; ok_d |= {"payee_letter"}
     form, files = {k: v for k, v in form.items() if k in ok_f}, {k: v for k, v in files.items() if k in ok_d}
     if "legal_name" in form and run["form"]["account_holder"] == run["form"]["legal_name"]: form.setdefault("account_holder", form["legal_name"])  # same name typed twice, corrected once
     after = clean_form(run["form"] | form)
     changed = [label(k, after) if not k.startswith("d_") else "declarations" for k in ok_f if after[k] != run["form"][k]] + [DOCS[k][0] for k in files]
+    if told: run["explained"] = told; changed = ["an explanation"] + changed
     if not changed: raise ValueError("No changes were made. Correct an answer or attach a document.")
     run["rounds"].append({"round": run["round"], "headline": run["decision"]["headline"], "asked": [a["text"] for a in asks], "at": run["updated"]})
     run["round"] += 1; run["form"] = after | ({"_old": run["form"]["_old"]} if "_old" in run["form"] else {}); attach(run, files)
@@ -116,7 +135,8 @@ def read_all(run):
 def _paper(run, slot, h, paper):
     doc, v, who, _ = paper
     if (m := run["readings"].get(slot)) and m["sha"] == h: v, who = dict.fromkeys(VALUES) | m["values"] | {"doc_type": slot}, "Reviewer"
-    return {"pages": doc.numbers, "turns": {str(p): t for p, t in doc.scanned.items()}, "method": doc.method, "made_with": doc.made_with, "values": v, "boxes": {k: b for k in VALUES if v[k] and (b := locate(doc, v[k]))}, "reader": who}
+    says = {"says": " ".join(w.text for l in doc.lines for w in l)[:8000]} if slot == "extra" else {}
+    return says | {"pages": doc.numbers, "turns": {str(p): t for p, t in doc.scanned.items()}, "method": doc.method, "made_with": doc.made_with, "values": v, "boxes": {k: b for k in VALUES if v[k] and (b := locate(doc, v[k]))}, "reader": who}
 
 
 def page_image(run, slot, n):
@@ -131,11 +151,12 @@ def page_image(run, slot, n):
 
 
 def steps(run):
-    ws, policy, f, kind, checks, ev = run["ws"], store.POLICY, run["form"], run["kind"], [], {}
+    ws, policy, f, kind, checks, ev, told = run["ws"], store.POLICY, run["form"], run["kind"], [], {}, run.get("explained")
     def begin(id): run["stages"][[s["id"] for s in run["stages"]].index(id)]["status"] = "running"; store.save_run(run)
     def record(st, cs, ok):
         for c in cs:  # a difference the reviewer has already looked at and accepted. A new document or answer changes the wording, so it is asked again
             if c["status"] == "vendor" and (a := next((a for a in run["accepted"] if a["id"] == c["id"] and a["detail"] == c["detail"]), None)): c |= {"status": "info", "detail": f"{c['detail']} Accepted by the reviewer: {a['reason']}"}
+            elif c["status"] == "vendor" and told and c["id"] in told["ids"]: c |= {"status": "person", "detail": f"{c['detail']} The vendor says this is correct."}
             elif c["status"] == "vendor" and c["facts"].get("near") and c["id"] in run["asked_names"]: c |= {"status": "person", "detail": f"{c['detail']} The vendor was asked to correct this and the difference remains."}
         checks.extend(cs); st.done(ok, cs)
     try:
@@ -147,7 +168,11 @@ def steps(run):
                 elif id == "read":
                     run["documents"], notes = read_all(run); run["reader"] = ", ".join(sorted({d["reader"] for d in run["documents"].values() if d.get("reader")})) or None
                     for w in notes: note(run, w)
-                    ev, run["filed"], cs = rules.file_documents(f, run["documents"], kind); run["matrix"] = rules.matrix(f, ev, None, kind)
+                    ev, run["filed"], cs = rules.file_documents(f, run["documents"], kind)
+                    if told:  # what the vendor told us changes how everything after this is read, but only if their document supports it
+                        proved = told["why"] == "renamed" and both_names((run["documents"].get("extra") or {}).get("says", ""), told["old"], f["legal_name"]); cs.append(rules.check_explanation(told, f, proved))
+                        if proved: f = f | {"_was": told["old"]}
+                    run["matrix"] = rules.matrix(f, ev, None, kind)
                     scans = sum(d.get("method") == "ocr" for d in run["documents"].values())
                     record(st, cs + (rules.check_dates(ev) if kind == "bank_change" else []), f"{len(run['documents'])} document{'' if len(run['documents']) == 1 else 's'} read" + (f", {scans} of them a scan" if scans else "") + ".")
                 elif id == "identity": record(st, rules.check_identity(f, ev), "Tax numbers are valid and consistent." if home(f) else "Tax number format is valid.")
@@ -218,10 +243,10 @@ def accept(run, id, detail, reason):
     return again(run, f"{acting.get()} accepted a difference: {detail} Reason: {reason}")
 
 
-CALL_FIRST = {"near_name", "outside_off", "blocked_owner", "bank_blocked", "bank_no_name", "holder", "shared_account", "bank_real_name", "register_name", "register_missing", "outside_down", "third_party", "bank_country", "bank_change", "sanctions"}
+CALL_FIRST = {"renamed", "explained", "near_name", "outside_off", "blocked_owner", "bank_blocked", "bank_no_name", "holder", "shared_account", "bank_real_name", "register_name", "register_missing", "outside_down", "third_party", "bank_country", "bank_change", "sanctions"}
 
 
-ACCOUNT = {"near_name", "bank_blocked", "holder", "third_party", "bank_country", "shared_account", "bank_real_name"}  # a different account could settle these
+ACCOUNT = {"renamed", "explained", "near_name", "bank_blocked", "holder", "third_party", "bank_country", "shared_account", "bank_real_name"}  # a different account could settle these
 
 
 def open_checks(run, *status): return [c for s in run["stages"] for c in s["checks"] if c["status"] in status]

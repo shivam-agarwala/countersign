@@ -169,6 +169,14 @@ def swap(s, i=-2): s = list(s); s[i], s[i - 1] = s[i - 1], s[i]; return "".join(
 def cert(kind, name, *rows): return letter(PAPER[kind], [("Issued to", name), *rows])
 
 
+def renaming(old, new): return letter("Certificate of incorporation after change of name", [("Earlier name", old), ("New name", new), ("Date of change", "14 August 2026")], closing="The name of the company has been changed as shown above. Registrar of Companies (fictional)")
+
+
+def reply(key, form, **files):
+    """What the vendor sends back, for a test vendor that plays both sides."""
+    d = OUT / key / "reply1"; d.mkdir(exist_ok=True); (d / "form.json").write_text(json.dumps(form)); [make(d / f"{slot}.pdf") for slot, make in files.items()]
+
+
 PAPER = {"licence": "Food safety licence", "drug": "Drug licence", "dealer": "Authorised dealer certificate", "labour": "Provident fund and state insurance registration", "insurance": "Insurance certificate", "trc": "Tax residency certificate", "form41": "Form 41", "nope": "Declaration of no permanent establishment in India",
          "quality": "ISO 9001 certificate", "declaration": "Declaration: not registered for GST", "incorporation": "Certificate of incorporation"}
 
@@ -237,11 +245,11 @@ def more_cases():
     v = firm("Bexcombe Filters Pvt Ltd", "Bexcombe", "Arvind Joshi", "Pune"); o = v | {"tax_id": gstin("24", v["pan"])}; case("d_gstin", v, {"tax": lambda p, o=o: tax(p, o)}, fix={"files": {"tax": lambda p, v=v: tax(p, v)}})
     v = firm("Calloway Ropes Pvt Ltd", "Calloway", "Indu Mathur", "Jaipur"); case("d_tax_name", v, {"tax": lambda p, v=v: tax(p, v, name="Rosswater Cables Pvt Ltd")}, fix={"files": {"tax": lambda p, v=v: tax(p, v)}})
     v = firm("Dovercote Lamps Pvt Ltd", "Dovercote", "Yash Kapadia", "Mumbai"); o = v | {"pan": v["pan"][:8] + str((int(v["pan"][8]) + 1) % 10) + v["pan"][9]}; case("d_pan", v, {"pan": lambda p, o=o: pan(p, o)}, fix={"files": {"pan": lambda p, v=v: pan(p, v)}})
-    v = firm("Eastlyn Motors Pvt Ltd", "Eastlyn", "Simran Bedi", "New Delhi"); o = v | {"legal_name": "Harkness Autoparts Pvt Ltd"}; case("d_pan_name", v, {"pan": lambda p, o=o: pan(p, o)}, fix={"files": {"pan": lambda p, v=v: pan(p, v)}})
+    v = firm("Eastlyn Motors Pvt Ltd", "Eastlyn", "Simran Bedi", "New Delhi"); o = v | {"legal_name": "Harkness Autoparts Pvt Ltd"}; case("d_renamed", v, {"pan": lambda p, o=o: pan(p, o)}, bank_name=o["legal_name"]); reply("d_renamed", {"explain": {"why": "renamed", "old": o["legal_name"], "text": "We changed our name in August. The bank and the PAN card are not updated yet."}}, extra=renaming(o["legal_name"], v["legal_name"]))
     v = firm("Farrowdale Crates Pvt Ltd", "Farrowdale", "Nitin More", msme="yes", udyam="UDYAM-MH-26-0044127"); case("d_udyam", v, {"msme": udyam(v, "UDYAM-MH-26-0044172")}, fix={"files": {"msme": udyam(v)}})
     v = firm("Greywell Panels Pvt Ltd", "Greywell", "Jaya Suresh", "Chennai"); v["account_number"] = "64280055918273"; case("d_account", v, form={"account_number": swap(v["account_number"])}, fix={"form": {"account_number": v["account_number"]}})
     v = firm("Hollins Fabrication Pvt Ltd", "Hollins", "Uday Kiran", "Hyderabad"); case("d_ifsc", v, form={"bank_code": v["bank_code"][:-1] + ("9" if v["bank_code"][-1] != "9" else "8")}, fix={"form": {"bank_code": v["bank_code"]}})
-    v = firm("Inverleigh Studio Pvt Ltd", "Inverleigh", "Devika Anand", "Mumbai"); o = v | {"account_holder": "Devika Anand"}; case("d_holder", v, {"bank": lambda p, o=o: cheque(p, o)}, bank_name="Devika Anand")
+    v = firm("Inverleigh Studio Pvt Ltd", "Inverleigh", "Devika Anand", "Mumbai"); o = v | {"legal_name": "Osterley Design House Pvt Ltd"}; case("d_renamed_no_proof", v, {"pan": lambda p, o=o: pan(p, o)}); reply("d_renamed_no_proof", {"explain": {"why": "renamed", "old": o["legal_name"], "text": "This is our earlier name."}}, extra=cert("incorporation", v["legal_name"], ("Company number", "U74999"), ("Date", "3 March 2019")))
     v = firm("Ashwell Provisions Pvt Ltd", "Ashwell", "Rekha Nanda", "New Delhi", account_holder="Ashwell Provisions LLP", payee="other", payee_reason="Older account of the partnership"); case("d_similar", v)
     v = firm("Kingsmere Tools Pvt Ltd", "Kingsmere", "Parth Dave", "Ahmedabad", account_holder="Kingsmere Holdings Pvt Ltd", payee="group", payee_reason="Group treasury receives all payments"); note = lambda to, v=v: letter("Payment instruction", [("Vendor", v["legal_name"]), ("Pay to", to), ("Account number", v["account_number"])], "Signed on behalf of the vendor")
     v = firm("Lavenby Chairs Pvt Ltd", "Lavenby", "Shalini Roy", "Kolkata", account_holder="Bridgeline Finance Ltd", payee="finance"); case("d_letter", v, {"payee_letter": note("Copperfield Capital Ltd", v)}, fix={"files": {"payee_letter": note("Bridgeline Finance Ltd", v)}})
