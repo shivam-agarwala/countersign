@@ -156,7 +156,7 @@ def get_vendor(ws, id): return db.get("vendor", ws, id)
 
 def add_vendor(ws, form, run_id):
     if v := next((v for v in vendors(ws) if v.get("run_id") == run_id), None): return v["vendor_id"]  # the check was interrupted after this point and ran again
-    id = f"V-{1 + max(int(v['vendor_id'][2:]) for v in vendors(ws))}"
+    id = f"V-{1 + max((int(v['vendor_id'][2:]) for v in vendors(ws)), default=100)}"
     db.put("vendor", ws, id, {k: form[k] for k in ("legal_name", "trade_name", "country", "entity_type", "tax_id", "pan", "account_number", "bank_code", "email", "phone", "owners")} | {"vendor_id": id, "status": "approved", "note": "", "run_id": run_id, "history": []})
     return id
 

@@ -12,7 +12,7 @@ function question(s, value) {
   else if (s.choices && n <= 3) d.innerHTML = `<span class="label" id="l_${s.key}">${esc(s.label)}${star}</span>${help}<div class="pick" role="radiogroup" ${need} aria-labelledby="l_${s.key}">${Object.entries(s.choices).map(([k, t]) => `<label><input type="radio" name="${s.key}" value="${k}" ${k === value ? "checked" : ""}>${esc(t)}</label>`).join("")}</div>`;
   else if (s.choices) d.innerHTML = `<label for="${id}"><span>${esc(s.label)}</span>${star}</label>${help}<select id="${id}" name="${s.key}" ${need}><option value="">Select</option>${s.groups ? s.groups.map(([g, xs]) => `<optgroup label="${esc(g)}">${xs.map(opt).join("")}</optgroup>`).join("") : Object.entries(s.choices).map(opt).join("")}</select>`;
   else d.innerHTML = `<label for="${id}"><span>${esc(s.label)}</span>${star}</label>${help}<input id="${id}" name="${s.key}" ${need} type="${TYPE[s.key] || "text"}" ${s.key === "postcode" && s.example ? 'inputmode="numeric"' : ""} placeholder="${esc(s.example)}" value="${esc(value)}" maxlength="250" autocomplete="${AUTO[s.key] || "off"}" ${UPPER.has(s.key) ? 'autocapitalize="characters" spellcheck="false"' : ""} ${s.help ? `aria-describedby="h_${s.key}"` : ""}>`;
-  if (s.checked) { const c = document.createElement("p"); c.className = "how"; c.textContent = s.checked; d.append(c); }
+  if (s.hint) { const c = document.createElement("p"); c.className = "how"; c.textContent = s.hint; d.append(c); }
   if (s.suggest) { const i = $("input", d); i.setAttribute("list", "banknames"); if (!$("#banknames")) get("banks").then(b => { const l = document.createElement("datalist"); l.id = "banknames"; l.innerHTML = b.names.map(x => `<option value="${esc(x)}">`).join(""); document.body.append(l); }).catch(() => {}); }
   if (UPPER.has(s.key)) { const i = $("input", d); i.addEventListener("input", () => { const at = i.selectionStart, v = i.value.toUpperCase(); if (v !== i.value) { i.value = v; i.setSelectionRange(at, at); } }); }
   return d;
@@ -58,7 +58,7 @@ class Form {
       last = g; const box = $(".qs", g); let q = $(`[data-key=${s.key}]`, box);
       if (q && q.dataset.need !== s.need && !q.contains(document.activeElement)) { const now = question(s, this.form[s.key] ?? ""); q.replaceWith(now); q = now; }  // required in one country, optional in another
       if (!q) { q = question(s, this.form[s.key] ?? ""); at[s.section] ? at[s.section].after(q) : box.prepend(q); } else if (!s.choices) { const l = $("label span", q); if (l.textContent !== s.label) l.textContent = s.label; $("input", q).placeholder = s.example; }
-      const how = $(".how", q); if (how && s.checked && how.textContent !== s.checked) how.textContent = s.checked; else if (how && !s.checked) how.remove(); else if (!how && s.checked) { const c = document.createElement("p"); c.className = "how"; c.textContent = s.checked; const m = $(".msg", q); m ? m.before(c) : q.append(c); }
+      const how = $(".how", q); if (how && s.hint && how.textContent !== s.hint) how.textContent = s.hint; else if (how && !s.hint) how.remove(); else if (!how && s.hint) { const c = document.createElement("p"); c.className = "how"; c.textContent = s.hint; const m = $(".msg", q); m ? m.before(c) : q.append(c); }
       at[s.section] = q; this.tell(s, q);
     }
     $$(".group", this.root).forEach(g => $(".q", g) || g.remove());

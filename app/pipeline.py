@@ -155,7 +155,8 @@ def steps(run):
                 elif id == "bank": st.idle = "bank" not in ev; record(st, rules.check_bank(f, ev, banks.branch(f["bank_code"]) if f["bank_country"] == "IN" else {}), "Awaiting valid proof of account." if st.idle else "The account is in the vendor's name.")
                 elif id == "known":
                     earlier = [{"tax_id": r["form"]["tax_id"], "reason": r["decision"]["headline"]} for r in store.list_runs(ws) if r["id"] != run["id"] and r["status"] == "rejected" and r["decision"] and r["decision"]["lead"] not in ("no_identity", "tax_status", "register_status")] if kind == "new" else []
-                    record(st, rules.check_known(f, [v for v in store.vendors(ws) if v.get("run_id") != run["id"]], store.STAFF, earlier, kind, run["vendor_id"]), "No duplicate, blocked vendor or undeclared relationship.")
+                    waiting = [{k: r["form"][k] for k in ("legal_name", "tax_id", "pan", "account_number", "bank_code")} | {"ref": r["id"][:6].upper()} for r in store.list_runs(ws) if r["kind"] == "new" and r["status"] == "pending" and r["created"] < run["created"] and not (run["sample"] and r["sample"] == run["sample"])] if kind == "new" else []
+                    record(st, rules.check_known(f, [v for v in store.vendors(ws) if v.get("run_id") != run["id"]], store.STAFF, earlier, kind, run["vendor_id"], waiting), "No duplicate, blocked vendor or undeclared relationship.")
                 elif id == "outside":
                     if any(c["status"] in ("vendor", "reject") for c in checks): st.idle = True; st.done("Not started. Open items above must be resolved first.", [])
                     else:
@@ -236,9 +237,10 @@ def review(run, action, reason, confirmed, document=False, account=False):
         note(run, f"{who} asked the vendor: {reason}"); store.save_run(run); return run
     if action == "approve":
         if v := open_checks(run, "vendor"): raise ValueError(f"Approval is not available while a vendor item is open: {rules.WORRIES.get(v[0]['id'], (v[0]['title'],))[0].lower()}.")
-        if any(c["id"] == "existing" for c in open_checks(run, "person")): raise ValueError("This business is already an approved vendor. Update the existing record instead.")
-        if {c["id"] for c in open_checks(run, "person")} & CALL_FIRST and not confirmed: raise ValueError("Confirm that you have verified this independently.")
+        tax = rules.canon(run["form"]["tax_id"])
+        if run["kind"] == "new" and (any(c["id"] == "existing" for c in open_checks(run, "person")) or tax and any(rules.canon(v["tax_id"]) == tax and v["status"] != "blocked" for v in store.vendors(run["ws"]))): raise ValueError("This business is already an approved vendor. Update the existing record instead.")
+        if {c["id"] for c in open_checks(run, "person")} & CALL_FIRST and not confirmed: raise ValueError("Confirm that you have verified this separately.")
         run["vendor_id"] = store.change_account(run["ws"], run["vendor_id"], run["form"], run["id"]) if run["kind"] == "bank_change" else store.add_vendor(run["ws"], run["form"], run["id"])
     run["review"] = {"action": action, "reason": reason, "confirmed": bool(confirmed), "by": who, "at": time.time()}; run["status"] = "approved" if action == "approve" else "rejected"; run["updated"] = time.time()
-    note(run, f"{who} {'approved' if action == 'approve' else 'rejected'} it: {reason}" + (" (independently verified)" if confirmed else "") + ("" if action != "approve" else f". Account changed for {run['vendor_id']}" if run["kind"] == "bank_change" else f". Added as {run['vendor_id']}"))
+    note(run, f"{who} {'approved' if action == 'approve' else 'rejected'} it: {reason}" + (" (verified separately)" if confirmed else "") + ("" if action != "approve" else f". Account changed for {run['vendor_id']}" if run["kind"] == "bank_change" else f". Added as {run['vendor_id']}"))
     store.save_run(run); return run

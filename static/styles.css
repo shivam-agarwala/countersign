@@ -138,3 +138,4 @@ dialog{border:0;padding:26px;max-width:470px;width:calc(100vw - 32px);border-top
 @media(max-width:560px){.outcomes{grid-template-columns:minmax(0,1fr)}.checklist div{grid-template-columns:minmax(0,1fr);gap:2px}}
 .q .how{margin:7px 0 0;padding-left:21px;position:relative;font-size:14px;line-height:1.4;color:var(--carbon)}.q .how::before{content:"";position:absolute;left:1px;top:3px;width:13px;height:13px;background:currentColor;clip-path:polygon(50% 0,95% 16%,95% 52%,50% 100%,5% 52%,5% 16%)}
 .ruled.ended th:nth-child(1){width:38%}.ruled.ended th:nth-child(2){width:170px}.people{min-width:1080px}.people th{white-space:nowrap}.people td:nth-child(n+4),.people td:nth-child(2){white-space:nowrap}.filters+.scroll{margin-top:16px}
+.whole{grid-column:1/-1}

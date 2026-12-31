@@ -84,7 +84,7 @@ _CASES = {
         ("v_blocked_phone", "Phone number of a blocked vendor", "Different company, same phone as V-103", "us", "blocked_phone", {}),
         ("v_blocked_owner", "Owner of a blocked vendor, new company", "One of two owners also owned V-103", "us", "blocked_owner", {}),
         ("v_returning", "Rejected applicant applies again", "New bank account after an earlier rejection", "us", "retry", {"after": "04_linked_to_blocked"}),
-        ("v_existing", "Existing vendor applies again", "Same details as V-101", "us", "existing", {}),
+        ("v_twin", "Same business applies twice", "First application is still open", "us", "twin", {"after": "d_north_south"}),
         ("v_existing_new_account", "Existing vendor with a different account", "Details of V-101, new bank account", "us", "existing", {}),
         ("v_shared", "Bank account of another vendor", "Account already used by V-101", "us", "shared_account", {}),
         ("13_hidden_family", "Undeclared employee, same bank account", "Account matches staff records", "us", "staff", {}),

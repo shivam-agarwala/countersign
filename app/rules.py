@@ -264,7 +264,8 @@ def check_bank(f, ev, branch=None):
 
 
 # =====================================================================  CREDIBILITY
-def check_known(f, vendors, staff, earlier, kind="new", self_id=None):
+def check_known(f, vendors, staff, earlier, kind="new", self_id=None, waiting=()):
+    """waiting: applications received before this one that are still open."""
     out, num = [], account(f["account_number"])
     phone = re.sub(r"\D", "", f["phone"])[-10:]
     for v in vendors:
@@ -285,6 +286,9 @@ def check_known(f, vendors, staff, earlier, kind="new", self_id=None):
         elif same_pan: out.append(check("same_group", "Second registration", "info", f"Same PAN as {v['vendor_id']}. Registered in another state."))
     for r in earlier:
         if f["tax_id"] and canon(r["tax_id"]) == canon(f["tax_id"]): out.append(check("retry", "Previous application", "person", f"An earlier application with this tax number was rejected: {r['reason']}.")); break
+    for o in waiting:
+        if canon(o["tax_id"] or o["pan"]) and canon(o["tax_id"] or o["pan"]) == canon(f["tax_id"] or f["pan"]): out.append(check("twin", "Another open application", "person", f"{o['legal_name']} already has an open application ({o['ref']}) with the same tax number.")); break
+        if num and account(o["account_number"]) == num and canon(o["bank_code"]) == canon(f["bank_code"]) and not (f["pan"] and canon(o["pan"]) == canon(f["pan"])) and not third_party(f): out.append(check("shared_account", "Account used in another application", "person", f"This bank account is also given in the open application of {o['legal_name']} ({o['ref']}), a different business.")); break
     if not any(c["status"] in ("reject", "person") for c in out): out.insert(0, check("known", "Known vendors", "pass", f"No match with {len(vendors)} existing or blocked vendors."))
     return out + check_staff(f, staff, num, phone)
 
@@ -349,20 +353,21 @@ WORRIES = {  # id: (headline, who settles it, what they do)
     "blocked_phone": ("Shares a phone with a blocked vendor", "Compliance", "Establish how the two businesses are connected."),
     "staff": ("Undeclared relationship with an employee", "Compliance", "Confirm the relationship with the employee and the vendor separately."),
     "holder": ("Bank account not in the vendor's name", "Compliance", "Request an account in the name of the business, or evidence for this one."),
-    "near_name": ("Account name does not match", "Procurement", "The vendor has already been asked once. Confirm the exact name with the bank or by phone using independently sourced details. Approve only if it is the same business."),
-    "bank_real_name": ("Bank record shows a different account holder", "Compliance", "Do not pay this account. Contact the company using independently sourced details."),
+    "near_name": ("Account name does not match", "Procurement", "The vendor has already been asked once. Confirm the exact name with the bank or by phone using contact details from another source. Approve only if it is the same business."),
+    "bank_real_name": ("Bank record shows a different account holder", "Compliance", "Do not pay this account. Contact the company using contact details from another source."),
     "bank_blocked": ("Account restricted by the bank", "Compliance", "Request a different account in the name of the business."),
-    "bank_no_name": ("Account holder not confirmed by the bank", "Procurement", "Confirm the account holder by phone using independently sourced details."),
-    "register_name": ("Tax register shows a different name", "Compliance", "Contact the company using independently sourced details."),
+    "bank_no_name": ("Account holder not confirmed by the bank", "Procurement", "Confirm the account holder by phone using contact details from another source."),
+    "register_name": ("Tax register shows a different name", "Compliance", "Contact the company using contact details from another source."),
     "register_missing": ("Not found on the tax register", "Compliance", "Verify the number on the official register."),
     "bank_country": ("Bank account is in another country", "Compliance", "Assess the reason given and request evidence if needed."),
-    "third_party": ("Payment to a third party", "Procurement", "Confirm the arrangement by phone using independently sourced details."),
+    "third_party": ("Payment to a third party", "Procurement", "Confirm the arrangement by phone using contact details from another source."),
     "traceable": ("A value could not be confirmed on the page", "Procurement", "Compare the document with the form."),
     "identity": ("GSTIN and PAN belong to different businesses",), "wrong_document": ("Incorrect document",), "holder_missing": ("Proof of account shows no name",), "branch": ("IFSC does not exist",), "missing_document": ("Required document missing",), "unreadable": ("Document cannot be read",),
     "expired": ("Document expired",), "complete": ("Required information missing",), "format": ("Invalid or incomplete details",), "entity": ("Type of business does not match the PAN",), "tax_number": ("Tax number does not match the document",),
     "pan_number": ("PAN does not match the document",), "tax_name": ("Name does not match the tax registration",), "pan_name": ("Name does not match the PAN",), "bank_account_number": ("Account number does not match",),
     "bank_bank_code": ("Bank code does not match",), "bank_holder": ("Account holder does not match",), "payee_letter": ("Letter names a different company",), "bank_invalid": ("The bank does not recognise this account",),
     "same_account": ("Account has not changed",), "state": ("GSTIN and address are in different states",), "msme": ("MSME details do not match",), "paper_name": ("Document issued to another business",),
+    "twin": ("Another application is open", "Procurement", "Continue with one application and reject the other."),
     "rounds": ("Three unsuccessful submissions", "Procurement", ""), "outside_off": ("Manual verification required", "Procurement", "Look up the GSTIN on gst.gov.in, and confirm the account holder with the bank or a small test payment. Then approve."), "outside_down": ("External verification unavailable", "Procurement", "Run the checks again, or verify manually."),
     "no_gstin": ("Vendor has no GSTIN", "Procurement", "Confirm the exemption, then approve."),
     "bank_change": ("Phone confirmation required", "Procurement", ""), "signoff": ("Manual sign-off required", "Procurement", ""),

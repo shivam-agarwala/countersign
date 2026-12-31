@@ -450,7 +450,11 @@ def test_applicants_are_on_the_vendor_page(c):
 def test_a_changed_test_vendor_is_not_a_test():
     f, files = api.pack("01_clean"); assert api.untouched("01_clean", f, files) and not api.untouched("01_clean", f | {"legal_name": "Somebody Else Pvt Ltd"}, files) and not api.untouched("01_clean", f, {})
 def test_there_are_a_hundred(): assert len(CASES) == 100
-def test_every_claim_beside_a_question_is_for_a_real_question(): assert set(Q.CHECKED) <= set(Q.FIELDS)
+def test_hints_follow_the_country():
+    assert set(Q.HINT) | set(Q.NO_GST) <= set(Q.FIELDS); f = form()
+    assert "GST" in Q.hint("address", f) and "GST" not in Q.hint("address", form(country="DE")) and all(x in Q.hint("address", f, False) for x in ("GST", "of your country"))
+    assert "GST" not in Q.hint("pan", form(no_tax_id="yes")) and "IFSC" in Q.hint("bank_code", f) and "IFSC" not in Q.hint("bank_code", form(country="DE", bank_country="DE"))
+    assert not any(w in t for v in Q.HINT.values() for t in v for w in ("Checked", "Matched", "We check"))
 
 
 def test_an_older_copy_is_brought_up_to_date(monkeypatch):
@@ -465,3 +469,15 @@ def test_an_older_copy_is_brought_up_to_date(monkeypatch):
     assert find("v_foreign")["review"]["by"] == "Asha" and store.get_vendor(ws, "V-120")["legal_name"] == v["form"]["legal_name"] and "V-120" in find("a_other_bank")["log"][-1]["text"]
     assert store.get_run(ws, "f" * 12)["sample"] is None and len(store.list_runs(ws)) == before and store.db.get("workspace", ws, ws)["invite"] == "keepme"
     assert all(c["last"]["ok"] for c in api.handle(ws, "GET", "tests", side="team")["cases"] if c["last"])
+
+
+def test_open_applications_are_linked():
+    ws = "8" * 32; store.ensure_workspace(ws); send = lambda f, d: store.get_run(ws, api.start(ws, f, d)["id"])
+    a, af = api.pack("d_north_south"); one, two = send(a, af), send(a, af)
+    assert one["decision"]["waiting_on"] == "vendor" and (two["decision"]["waiting_on"], two["decision"]["lead"], two["decision"]["owner"]) == ("us", "twin", "Procurement")  # applying again does not restart the one chance to correct a name
+    b, bf = api.pack("01_clean"); assert send(b | {k: a[k] for k in ("bank_name", "account_number", "bank_code")}, bf)["decision"]["lead"] == "shared_account"
+    assert send(b, bf)["decision"]["lead"] == "twin"  # the business of the application just before it
+def test_two_reviews_cannot_create_the_same_vendor_twice(c):
+    f, d = api.pack("v_not_connected"); ws = "9" * 32; store.ensure_workspace(ws); one, two = (store.get_run(ws, api.start(ws, f, d)["id"]) for _ in range(2))
+    pipeline.review(one, "approve", "Confirmed by phone", True)
+    with pytest.raises(ValueError, match="already an approved vendor"): pipeline.review(two, "approve", "Confirmed by phone", True)

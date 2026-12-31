@@ -18,28 +18,28 @@ YESNO = {"yes": "Yes", "no": "No"}
 FIELDS = {
     "entity_type": ("business", "Type of business", "", I.ENTITY),
     "entity_other": ("business", "Please specify the type of business", "", None),
-    "legal_name": ("business", "Legal name", "Exactly as printed on your tax registration. Sole proprietors: enter your own full name.", None),
-    "trade_name": ("business", "Trade name", "The name you trade under, if it is different. A sole proprietor can also be paid in this name.", None),
-    "address": ("business", "Address", "As shown on your GST certificate", None),
+    "legal_name": ("business", "Legal name", "Enter it exactly as printed. Sole proprietors should enter their own full name.", None),
+    "trade_name": ("business", "Trade name", "Enter this only if it is different from your legal name.", None),
+    "address": ("business", "Address", "", None),
     "city": ("business", "City", "", None),
     "postcode": ("business", "PIN or postcode", "", None),
-    "supply": ("business", "What will you supply?", "This decides which licences or certificates we ask for.", SUPPLY),
+    "supply": ("business", "What will you supply?", "Some categories need a licence or certificate.", SUPPLY),
     "supply_other": ("business", "Please specify what you will supply", "", None),
     "contact_name": ("contact", "Full name", "", None),
     "email": ("contact", "Work email", "Application updates are sent here.", None),
     "phone": ("contact", "Phone number", "Include the area or country code. We use this number to confirm any change of bank account.", None),
     "sponsor": ("contact", "Name of your contact at our company", "The person who invited you to register.", None),
-    "country": ("tax", "Country of tax registration", "This decides which tax numbers and documents we ask for.", {k: v[0] for k, v in I.COUNTRIES.items()}),
+    "country": ("tax", "Country of tax registration", "Select the country where your business is registered for tax.", {k: v[0] for k, v in I.COUNTRIES.items()}),
     "no_tax_id": ("tax", "Are you registered for GST?", "", {"no": "Yes", "yes": "No"}),
     "tax_id": ("tax", "Tax registration number", "", None),
     "pan": ("tax", "PAN", "", None),
     "reg_number": ("tax", "Company number", "", None),
-    "msme": ("tax", "Are you registered as a micro, small or medium enterprise (Udyam)?", "By law, micro and small enterprises must be paid within a fixed period, so this decides your payment terms.", YESNO),
+    "msme": ("tax", "Are you registered as a micro, small or medium enterprise (Udyam)?", "Micro and small enterprises are paid within the period set by law.", YESNO),
     "udyam": ("tax", "Udyam registration number", "", None),
     "treaty": ("tax", "Do you claim a reduced rate under a tax treaty with India?", "Three supporting documents are required.", YESNO),
     "bank_country": ("bank", "Country of the bank", "", I.BANK_COUNTRIES),
     "bank_country_reason": ("bank", "Reason for using a bank in another country", "Your business is registered in a different country.", None),
-    "account_holder": ("bank", "Account holder name", "As registered with your bank.", None),
+    "account_holder": ("bank", "Account holder name", "", None),
     "payee": ("bank", "Who does this account belong to?", "The account name is different from your legal name.", PAYEE),
     "payee_reason": ("bank", "Reason for paying this account", "", None),
     "bank_name": ("bank", "Bank", "If yours is missing, choose My bank is not listed.", BANKS),
@@ -60,14 +60,18 @@ FIELDS = {
     "sign_name": ("confirm", "Name of signatory", "", None),
     "sign_role": ("confirm", "Designation", "", None),
 }
-# How we check an answer, said beside the question. (in India, elsewhere). Nothing is claimed here that a rule does not do.
-CHECKED = {
-    "entity_type": ("Checked against your PAN, which shows the type of business", ""), "legal_name": ("Matched letter by letter with your GST certificate, PAN and the tax register", "Matched letter by letter with your documents"),
-    "postcode": ("Matched with your GST certificate and the state of your GSTIN", ""), "email": ("We check that this address can receive email",) * 2, "phone": ("Checked for a complete number",) * 2,
-    "tax_id": ("State, PAN and last character are checked as you type, then matched with the tax register", "Checked against the number format of your country, then matched with your certificate"), "pan": ("Must be the same PAN that is inside your GSTIN", ""),
-    "udyam": ("Matched with your Udyam certificate", ""), "account_holder": ("Matched with your proof of account and the bank's own record", "Matched with your proof of account"), "account_number": ("Matched with your proof of account",) * 2,
-    "bank_code": (f"Checked against all {banks.COUNT:,} bank branches in India, then your branch is shown", "Must belong to a bank in the country you selected"), "owners": ("Checked against sanctions lists",) * 2,
+# What to enter, said under the question. (in India, elsewhere, before the country is known). How we check it is our business.
+CERT = "tax registration certificate"
+HINT = {
+    "entity_type": ("Should match the type of business on your PAN", f"Should match your {CERT}", f"Should match your PAN, or the {CERT} of your country"),
+    "legal_name": ("Should match your GST certificate, PAN card and the tax register", f"Should match your {CERT}", f"Should match your GST certificate and PAN card, or the {CERT} of your country"),
+    "address": ("Should match the address on your GST certificate", f"Should match the address on your {CERT}", f"Should match your GST certificate, or the {CERT} of your country"),
+    "postcode": ("Should be in the same state as your GSTIN", "Should be the postcode of the address above", "Should be the PIN or postcode of the address above"),
+    "email": ("Should be a valid email address",) * 3, "tax_id": ("Should match your GST certificate and the tax register", f"Should match your {CERT}"), "pan": ("Should match your PAN card and the PAN in your GSTIN", ""),
+    "udyam": ("Should match your Udyam certificate", ""), "account_holder": ("Should match your proof of account and the bank's records", "Should match your proof of account"), "account_number": ("Should match your proof of account",) * 2,
+    "bank_code": ("Make sure this is the correct IFSC for your bank branch", "Make sure this is the correct code for your bank"), "owners": ("Should match the names on their identity documents",) * 2,
 }
+NO_GST = {"legal_name": "Should match your PAN card", "address": "Enter the full address of your business", "postcode": "Should be the PIN of the address above", "pan": "Should match your PAN card"}
 STEPS = {"business": "Business details", "contact": "Contact details", "tax": "Tax details", "bank": "Bank details", "papers": "Documents", "confirm": "Review and submit"}
 SECTIONS = [  # (heading, the questions under it). Every question belongs to exactly one.
     ("Business identity", "entity_type entity_other legal_name trade_name"), ("Registered address", "address city postcode"), ("Goods and services", "supply supply_other"),
@@ -77,7 +81,11 @@ SECTIONS = [  # (heading, the questions under it). Every question belongs to exa
 SECTION = {k: h for h, ks in SECTIONS for k in ks.split()}
 
 
-def checked(k, f, chosen=True): return CHECKED.get(k, ("", ""))[0 if (f["bank_country"] == "IN" if FIELDS[k][0] == "bank" else home(f) or not chosen) else 1]
+def hint(k, f, chosen=True):
+    says = HINT.get(k, ("", ""))
+    if FIELDS[k][0] == "bank": return says[f["bank_country"] != "IN"]
+    if not chosen: return says[-1] if len(says) == 3 else says[0]
+    return NO_GST.get(k, says[0]) if home(f) and f["no_tax_id"] == "yes" else says[not home(f)]
 
 
 def example(k, f):
@@ -87,7 +95,7 @@ def example(k, f):
     if k == "account_number" and f["bank_country"] != "IN": return abroad.account_example(f["bank_country"])
     if k == "postcode": return "411001" if home(f) else ""
     if k == "phone": return "+91 20 5550 0100" if home(f) else ""
-    return {"pan": "ABCDE1234F", "udyam": "UDYAM-MH-26-0012345", "email": "name@company.com", "entity_other": "Trust, society, cooperative", "supply_other": "Packaging design, equipment on rent", "staff_relation": "Spouse, parent, sibling", "trade_name": "If different from legal name"}.get(k, "")
+    return {"pan": "ABCDE1234F", "udyam": "UDYAM-MH-26-0012345", "email": "name@company.com", "entity_other": "Trust, society, cooperative", "supply_other": "Packaging design, equipment on rent", "staff_relation": "Spouse, parent, sibling"}.get(k, "")
 
 
 DOCS = {  # slot: (name, what counts)

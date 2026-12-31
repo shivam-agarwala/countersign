@@ -114,10 +114,10 @@ def plan(ws, b, files):
     if f["email"] and "email" not in bad:
         if m := mail.meant(f["email"]): warn["email"] = f"Did you mean {m}?"
         elif (ok := mail.receives(f["email"])) is False: bad["email"] = f"{f['email'].split('@')[-1]} does not receive email. Please check the spelling."
-        elif ok: notes["email"] = "This address can receive email"
+        elif ok: notes["email"] = "Valid email address"
     if not chosen: bad.pop("postcode", None); notes.pop("postcode", None)
     groups = lambda k: banks.GROUPS + [["Any other bank", [["other", banks.CHOICES["other"]]]]] if k == "bank_name" else None
-    spec = lambda k, need: {"key": k, "need": need, "step": Q.FIELDS[k][0], "section": Q.SECTION[k], "label": Q.label(k, f) if chosen else Q.FIELDS[k][1], "help": Q.FIELDS[k][2], "example": Q.example(k, f) if chosen or k != "postcode" else "", "choices": Q.FIELDS[k][3], "groups": groups(k), "checked": Q.checked(k, f, chosen), "suggest": k == "bank_other" and f["bank_country"] == "IN", "problem": bad.get(k), "warning": warn.get(k)}
+    spec = lambda k, need: {"key": k, "need": need, "step": Q.FIELDS[k][0], "section": Q.SECTION[k], "label": Q.label(k, f) if chosen else Q.FIELDS[k][1], "help": Q.FIELDS[k][2], "example": Q.example(k, f) if chosen or k != "postcode" else "", "choices": Q.FIELDS[k][3], "groups": groups(k), "hint": Q.hint(k, f, chosen), "suggest": k == "bank_other" and f["bank_country"] == "IN", "problem": bad.get(k), "warning": warn.get(k)}
     return {"fields": [spec(k, n) for k, n in Q.fields(f, kind).items() if chosen or k == "country" or Q.FIELDS[k][0] != "tax"], "documents": [{"slot": s, "need": n, "why": w, "label": Q.DOCS[s][0], "help": Q.DOCS[s][1]} for s, (n, w) in Q.documents(f, kind).items()],
             "notes": notes, "suggest_pan": suggest, "country": f["country"] if chosen else "", "name": f["legal_name"]}
 

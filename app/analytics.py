@@ -6,7 +6,7 @@ from statistics import mean, median
 from . import pipeline, rules, store
 
 SIDE = {**{i: "A risk was stopped" for i in ("blocked", "sanctions", "shared_account", "blocked_owner", "blocked_phone", "staff", "holder", "bank_real_name", "bank_blocked", "register_name", "register_missing", "register_status", "tax_status", "no_identity", "retry", "bank_country")},
-        **{i: "We had to confirm or decide" for i in ("existing", "bank_no_name", "third_party", "traceable", "rounds", "outside_off", "outside_down", "no_gstin", "bank_change", "signoff")}}  # the rest are mistakes by the vendor
+        **{i: "We had to confirm or decide" for i in ("existing", "bank_no_name", "third_party", "traceable", "rounds", "outside_off", "outside_down", "no_gstin", "bank_change", "signoff", "twin")}}  # the rest are mistakes by the vendor
 BY_TITLE = {w[0]: SIDE.get(i, "The vendor made a mistake") for i, w in rules.WORRIES.items()}
 STAGE = {i: t for i, t, _ in pipeline.STAGES}
 BUSY = ("queued", "running")
@@ -45,12 +45,11 @@ def figures(runs):
     for r in done:
         if outcome(r) not in ("us", "vendor"): continue
         d = r["decision"] or {}; who = "Vendor" if outcome(r) == "vendor" else d.get("owner", "Procurement"); owner[who] += 1; open_for[who][d.get("headline") or "System error"] += 1
-    read = Counter("Entered by a reviewer" if d["reader"] == "Reviewer" else "Built-in reader" if d["reader"] == "Built-in reader" else "AI reader" for r in done for d in r["documents"].values() if d.get("reader"))
     per, today = Counter(_day(r["created"]) for r in runs), _day(now)
     return {"total": n, "running": len(runs) - n, "outcomes": {k: out[k] for k in ("approved", "vendor", "us", "rejected")},
             "straight": len(straight), "first_time": len(first), "returned": len(returned), "fixed": len(fixed), "decided": sum(bool(r["review"]) for r in done),
             "submissions": round(mean(r["round"] for r in done), 1) if n else 0, "ms": round(median(ms)) if ms else 0, "slowest": max(ms, default=0),
             "waiting": len(waiting), "late": len(late), "oldest": min((r["updated"] for r in waiting), default=None), "review_days": store.POLICY["review_days"],
             "path": path, "reasons": [{"title": t, "side": BY_TITLE.get(t, "The vendor made a mistake"), "count": c, "approved": later[t]} for t, c in why.most_common()],
-            "owners": [{"title": t, "count": c, "why": [h for h, _ in open_for[t].most_common(3)]} for t, c in owner.most_common()], "readers": [{"title": t, "count": c} for t, c in read.most_common()],
+            "owners": [{"title": t, "count": c, "why": [h for h, _ in open_for[t].most_common(3)]} for t, c in owner.most_common()],
             "days": [{"day": d.isoformat(), "count": per[d]} for d in (today - timedelta(days=i) for i in range(13, -1, -1))]}
