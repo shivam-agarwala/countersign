@@ -132,7 +132,7 @@
     "name": "PELLMORE TOOLS PVT LTD"
    }
   ],
-  "down_first": true
+  "down": 1
  },
  "24ZZZCT5010V1Z9": {
   "tax": {
@@ -695,11 +695,9 @@
   ]
  },
  "ZZZPS6435D": {
-  "tax": {
+  "pan": {
    "state": "found",
-   "legal_name": "Bhavna Solanki",
-   "trade_name": "Solanki Stitch Works",
-   "status": "Active"
+   "legal_name": "Bhavna Solanki"
   },
   "banks": [
    {
@@ -832,7 +830,11 @@
     "account": "6442005516354",
     "name": "HARKNESS AUTOPARTS PVT LTD"
    }
-  ]
+  ],
+  "pan": {
+   "state": "found",
+   "legal_name": "Harkness Autoparts Pvt Ltd"
+  }
  },
  "27ZZZCF6443M1ZK": {
   "tax": {
@@ -1245,11 +1247,9 @@
   ]
  },
  "ZZZPG6473T": {
-  "tax": {
+  "pan": {
    "state": "found",
-   "legal_name": "Mahesh Gaikwad",
-   "trade_name": "Gaikwad Carpentry",
-   "status": "Active"
+   "legal_name": "Mahesh Gaikwad"
   },
   "banks": [
    {

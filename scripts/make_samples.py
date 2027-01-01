@@ -24,7 +24,7 @@ REGISTRY = {}
 def register(v, bank_name=None, status="Active", more=(), tax_name=None, bank=None, known=True, **extra):
     """What the outside world would say about this made-up vendor."""
     main = {"account": v["account_number"], "name": None if bank_name == "" else (bank_name or v["account_holder"]).upper()} | (bank or {})
-    REGISTRY[v["tax_id"] or v["pan"]] = ({"tax": {"state": "found", "legal_name": tax_name or v["legal_name"], "trade_name": v["trade_name"], "status": status}} if known else {}) | {"banks": [main] + [{"account": n, "name": m.upper()} for n, m in more]} | extra
+    REGISTRY[v["tax_id"] or v["pan"]] = ({} if not known else {"tax": {"state": "found", "legal_name": tax_name or v["legal_name"], "trade_name": v["trade_name"], "status": status}} if v["tax_id"] else {"pan": {"state": "found", "legal_name": v["legal_name"]}}) | {"banks": [main] + [{"account": n, "name": m.upper()} for n, m in more]} | extra
 
 
 def sheet(path, title, rows, sub="", size=(W, H), closing=None, producer=None, lock=None):
@@ -245,7 +245,7 @@ def more_cases():
     v = firm("Bexcombe Filters Pvt Ltd", "Bexcombe", "Arvind Joshi", "Pune"); o = v | {"tax_id": gstin("24", v["pan"])}; case("d_gstin", v, {"tax": lambda p, o=o: tax(p, o)}, fix={"files": {"tax": lambda p, v=v: tax(p, v)}})
     v = firm("Calloway Ropes Pvt Ltd", "Calloway", "Indu Mathur", "Jaipur"); case("d_tax_name", v, {"tax": lambda p, v=v: tax(p, v, name="Rosswater Cables Pvt Ltd")}, fix={"files": {"tax": lambda p, v=v: tax(p, v)}})
     v = firm("Dovercote Lamps Pvt Ltd", "Dovercote", "Yash Kapadia", "Mumbai"); o = v | {"pan": v["pan"][:8] + str((int(v["pan"][8]) + 1) % 10) + v["pan"][9]}; case("d_pan", v, {"pan": lambda p, o=o: pan(p, o)}, fix={"files": {"pan": lambda p, v=v: pan(p, v)}})
-    v = firm("Eastlyn Motors Pvt Ltd", "Eastlyn", "Simran Bedi", "New Delhi"); o = v | {"legal_name": "Harkness Autoparts Pvt Ltd"}; case("d_renamed", v, {"pan": lambda p, o=o: pan(p, o)}, bank_name=o["legal_name"]); reply("d_renamed", {"explain": {"why": "renamed", "old": o["legal_name"], "text": "We changed our name in August. The bank and the PAN card are not updated yet."}}, extra=renaming(o["legal_name"], v["legal_name"]))
+    v = firm("Eastlyn Motors Pvt Ltd", "Eastlyn", "Simran Bedi", "New Delhi"); o = v | {"legal_name": "Harkness Autoparts Pvt Ltd"}; case("d_renamed", v, {"pan": lambda p, o=o: pan(p, o)}, bank_name=o["legal_name"], pan={"state": "found", "legal_name": o["legal_name"]}); reply("d_renamed", {"explain": {"why": "renamed", "old": o["legal_name"], "text": "We changed our name in August. The bank and the PAN card are not updated yet."}}, extra=renaming(o["legal_name"], v["legal_name"]))
     v = firm("Farrowdale Crates Pvt Ltd", "Farrowdale", "Nitin More", msme="yes", udyam="UDYAM-MH-26-0044127"); case("d_udyam", v, {"msme": udyam(v, "UDYAM-MH-26-0044172")}, fix={"files": {"msme": udyam(v)}})
     v = firm("Greywell Panels Pvt Ltd", "Greywell", "Jaya Suresh", "Chennai"); v["account_number"] = "64280055918273"; case("d_account", v, form={"account_number": swap(v["account_number"])}, fix={"form": {"account_number": v["account_number"]}})
     v = firm("Hollins Fabrication Pvt Ltd", "Hollins", "Uday Kiran", "Hyderabad"); case("d_ifsc", v, form={"bank_code": v["bank_code"][:-1] + ("9" if v["bank_code"][-1] != "9" else "8")}, fix={"form": {"bank_code": v["bank_code"]}})
@@ -328,7 +328,7 @@ if __name__ == "__main__":
     save("08_stolen_identity", h, extra={"bank": lambda p: cheque(p, h, "Example Photo Editor 12")}); register(h, bank_name="Solvane Chemical Trading")
 
     i = india(9, "29", "ZZZCP4909U", "Pellmore Tools Pvt Ltd", "Pellmore", "5 Peenya 2nd Stage", "Bengaluru", "560058", "Nikhil Shetty", "accounts@pellmore.example", "+91 80 5550 0299", "4312007811", "KKBK0008034")
-    save("09_register_down", i); register(i, down_first=True)
+    save("09_register_down", i); register(i, down=1)
 
     j = india(10, "24", "ZZZCT5010V", "Tamarisk Foods Pvt Ltd", "Tamarisk", "Survey 12, Sanand GIDC", "Ahmedabad", "382110", "Hetal Shah", "orders@tamariskfoods.example", "+91 79 5550 0310", "50200099110310", "HDFC0001102", supply="food")
     lic = lambda until: letter("Food safety licence", [("Issued to", j["legal_name"]), ("Licence number", "10026022000310"), ("Valid until", until)], "Permission to make and sell packaged food")

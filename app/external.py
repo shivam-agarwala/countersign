@@ -1,7 +1,7 @@
 """Outside checks: does the tax register know this business, whose name does the bank have, and is anyone on a sanctions list?
 
 Sources, each named on screen beside its answer:
-  * Cashfree Secure ID     Indian GSTINs and bank accounts. Needs an API key.
+  * Cashfree Secure ID     Indian GSTINs, PANs and bank accounts. Needs an API key.
   * VIES                   the EU's own VAT register. Free, no key.
   * Consolidated Screening List   US sanctions lists. Free, no key.
   * Test registry          answers for the test vendors only.
@@ -51,7 +51,7 @@ def _call(path, body):
         if r.status_code == 200 and isinstance(j, dict): return j, None
         code = str(j.get("code") or "") if isinstance(j, dict) else ""
         if r.status_code in (429, 500, 502, 503) and attempt == 0: time.sleep(0.8); continue
-        if r.status_code in (400, 422) and re.search(r"(GSTIN|ifsc|bank_account)_", code): return {"_refused": code}, None
+        if r.status_code in (400, 422) and re.search(r"(GSTIN|ifsc|bank_account|pan)_", code): return {"_refused": code}, None
         return None, SETUP.get(code) or f"the provider returned an error ({code or r.status_code})"
     return None, "the provider is not answering"
 
@@ -61,6 +61,13 @@ def lookup_gst(gstin):
     if down: return src | {"state": "down", "why": down}
     if not j.get("valid"): return src | {"state": "missing", "why": j.get("message") or j.get("_refused") or ""}
     return src | {"state": "found", "legal_name": j.get("legal_name_of_business"), "trade_name": j.get("trade_name_of_business"), "status": j.get("gst_in_status"), "address": j.get("principal_place_address")}
+
+
+def lookup_pan(pan):
+    """The name that the Income Tax Department has for this PAN. A PAN never changes, so it also ties an earlier name to a new one."""
+    j, down = _call("/pan", {"pan": squash(pan)}); src = {"source": source_name()}
+    if down: return src | {"state": "down", "why": down}
+    return src | ({"state": "found", "legal_name": j.get("registered_name")} if j.get("valid") else {"state": "missing", "why": j.get("message") or j.get("_refused") or ""})
 
 
 def lookup_vies(vat):
@@ -90,23 +97,27 @@ def lookup_bank(number, ifsc, name=""):
 NA = {"state": "n/a", "source": ""}
 
 
-def look_up(f, tries, kind="new"):
-    """tries counts earlier attempts for this submission, so the test registry can recover from its planned outage."""
+def look_up(f, tries, kind="new", had=None):
+    """tries counts earlier attempts for this submission, so the test registry can recover from its planned outage.
+    had is the answer so far. Only the services that did not respond are asked again."""
+    keep = lambda k, ask: had[k] if had and had[k]["state"] != "down" else ask()
+    need_pan = f["country"] == "IN" and kind == "new" and bool(f["pan"]) and (not f["tax_id"] or bool(f.get("_was")))  # without a GSTIN, or after a change of name
     demo = is_demo_vendor(f)
-    watch = watchlist.screen([f["legal_name"], f["trade_name"], f["account_holder"], *re.split(r"[,;\n]+", f["owners"])], demo)
+    watch = keep("watch", lambda: watchlist.screen([f["legal_name"], f["trade_name"], f["account_holder"], *re.split(r"[,;\n]+", f["owners"])], demo))
     if demo:
         src, d = {"source": "Test registry"}, DEMO.get(squash(f["tax_id"]) or squash(f["pan"]), {})
-        if d.get("off"): tax = bank = {"state": "off", "why": "", "source": ""}
-        elif d.get("down_first") and tries == 0: tax = bank = src | {"state": "down", "why": "the service timed out"}
+        if d.get("off"): tax = bank = pan = {"state": "off", "why": "", "source": ""}
+        elif tries < d.get("down", 0): tax = bank = pan = src | {"state": "down", "why": "the service timed out"}
         else:
-            tax = src | (d.get("tax") or {"state": "missing", "why": ""})
+            tax, pan = (src | (d.get(k) or {"state": "missing", "why": ""}) for k in ("tax", "pan"))
             hit = next((b for b in d.get("banks", []) if account(b["account"]) == account(f["account_number"])), None)
             bank = src | ({"state": "invalid", "why": "account not found"} if not hit else {"state": "blocked", "why": hit["blocked"]} if hit.get("blocked") else {"state": "valid", "name": hit["name"]})
         if f["bank_country"] != "IN": bank = NA
         if not f["tax_id"]: tax = NA
     else:
         off = {"state": "off", "why": "no provider is connected", "source": "Not connected"}
-        tax = NA if not f["tax_id"] else lookup_vies(f["tax_id"]) if f["country"] in I.EU else NA if f["country"] != "IN" else lookup_gst(f["tax_id"]) if configured() else off
-        bank = NA if f["bank_country"] != "IN" else lookup_bank(f["account_number"], f["bank_code"], f["account_holder"]) if configured() else off
+        tax = keep("tax", lambda: NA if not f["tax_id"] else lookup_vies(f["tax_id"]) if f["country"] in I.EU else NA if f["country"] != "IN" else lookup_gst(f["tax_id"]) if configured() else off)
+        bank = keep("bank", lambda: NA if f["bank_country"] != "IN" else lookup_bank(f["account_number"], f["bank_code"], f["account_holder"]) if configured() else off)
+        pan = keep("pan", lambda: NA if not need_pan else lookup_pan(f["pan"]) if configured() else off)
     if kind == "bank_change": tax = NA
-    return {"tax": tax, "bank": bank, "watch": watch}
+    return {"tax": tax, "bank": bank, "pan": pan if need_pan else NA, "watch": watch}

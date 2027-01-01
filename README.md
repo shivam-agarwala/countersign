@@ -66,7 +66,7 @@ The built-in reader handles usual certificate, PAN card, cheque, statement and b
 | Cashfree Secure ID | GST register and Indian bank accounts | `CASHFREE_CLIENT_ID`, `CASHFREE_CLIENT_SECRET`, `CASHFREE_ENV`, and `CASHFREE_PUBLIC_KEY` if required |
 | Gemini or Claude | Document reader | `GEMINI_API_KEY` or `ANTHROPIC_API_KEY` |
 
-If a service does not respond, the application goes to a reviewer. It is never approved without verification.
+If a service does not respond, it is tried up to three times, and then the application goes to a reviewer. It is never approved without verification.
 
 ## Storage
 

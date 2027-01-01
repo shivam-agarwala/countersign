@@ -16,6 +16,7 @@ STAGES = [("form", "Application form", "Completeness"), ("read", "Documents", ""
           ("known", "Internal records", "Verification"), ("outside", "Tax register, bank and sanctions lists", ""), ("decide", "Final status", "Decision")]
 CHANGE = {"bank": "Consistency"}  # stages a bank change skips would leave their heading behind
 PAUSE = int(os.getenv("STAGE_PAUSE_MS", "500")) / 1000  # a viewing pause so people can follow. Recorded timings exclude it.
+TRIES = 3  # how often an outside service is asked when it does not respond
 _queues = {}
 acting = ContextVar("acting", default="Reviewer")  # the person signed in, so the log says who did it
 
@@ -156,9 +157,11 @@ def steps(run):
     def record(st, cs, ok):
         for c in cs:  # a difference the reviewer has already looked at and accepted. A new document or answer changes the wording, so it is asked again
             if c["status"] == "vendor" and (a := next((a for a in run["accepted"] if a["id"] == c["id"] and a["detail"] == c["detail"]), None)): c |= {"status": "info", "detail": f"{c['detail']} Accepted by the reviewer: {a['reason']}"}
+            elif weak and c["status"] == "vendor" and c["id"] in told["ids"]: c |= {"status": "info", "detail": f"{c['detail']} Waiting for proof of the change of name."}
             elif c["status"] == "vendor" and told and c["id"] in told["ids"]: c |= {"status": "person", "detail": f"{c['detail']} The vendor says this is correct."}
             elif c["status"] == "vendor" and c["facts"].get("near") and c["id"] in run["asked_names"]: c |= {"status": "person", "detail": f"{c['detail']} The vendor was asked to correct this and the difference remains."}
         checks.extend(cs); st.done(ok, cs)
+    weak = False  # the vendor said the business changed its name, and the document did not show it. Asked for once
     try:
         run["status"] = "running"
         for id in [s["id"] for s in run["stages"]]:
@@ -172,6 +175,7 @@ def steps(run):
                     if told:  # what the vendor told us changes how everything after this is read, but only if their document supports it
                         proved = told["why"] == "renamed" and both_names((run["documents"].get("extra") or {}).get("says", ""), told["old"], f["legal_name"]); cs.append(rules.check_explanation(told, f, proved))
                         if proved: f = f | {"_was": told["old"]}
+                        weak = told["why"] == "renamed" and not proved and "name_proof" not in run["asked_names"]
                     run["matrix"] = rules.matrix(f, ev, None, kind)
                     scans = sum(d.get("method") == "ocr" for d in run["documents"].values())
                     record(st, cs + (rules.check_dates(ev) if kind == "bank_change" else []), f"{len(run['documents'])} document{'' if len(run['documents']) == 1 else 's'} read" + (f", {scans} of them a scan" if scans else "") + ".")
@@ -179,15 +183,20 @@ def steps(run):
                 elif id == "compare": st.idle = not ev; record(st, rules.compare(f, ev) + rules.check_history(run["documents"]), "No valid documents to compare." if st.idle else "The documents match the form.")
                 elif id == "bank": st.idle = "bank" not in ev; record(st, rules.check_bank(f, ev, banks.branch(f["bank_code"]) if f["bank_country"] == "IN" else {}), "Awaiting valid proof of account." if st.idle else "The account is in the vendor's name.")
                 elif id == "known":
-                    earlier = [{"tax_id": r["form"]["tax_id"], "reason": r["decision"]["headline"]} for r in store.list_runs(ws) if r["id"] != run["id"] and r["status"] == "rejected" and r["decision"] and r["decision"]["lead"] not in ("no_identity", "tax_status", "register_status")] if kind == "new" else []
-                    waiting = [{k: r["form"][k] for k in ("legal_name", "tax_id", "pan", "account_number", "bank_code")} | {"ref": r["id"][:6].upper()} for r in store.list_runs(ws) if r["kind"] == "new" and r["status"] == "pending" and r["created"] < run["created"] and not (run["sample"] and r["sample"] == run["sample"])] if kind == "new" else []
+                    earlier = [{"tax_id": r["form"]["tax_id"], "reason": r["decision"]["headline"]} for r in store.list_runs(ws) if r["id"] != run["id"] and r["status"] == "rejected" and r["decision"] and r["decision"]["lead"] not in ("no_identity", "tax_status", "register_status", "duplicate")] if kind == "new" else []
+                    waiting = [{k: r["form"][k] for k in ("legal_name", "tax_id", "pan", "account_number", "bank_code", "email")} | {"ref": r["id"][:6].upper()} for r in store.list_runs(ws) if r["kind"] == "new" and r["status"] == "pending" and r["created"] < run["created"] and not (run["sample"] and r["sample"] == run["sample"])] if kind == "new" else []
                     record(st, rules.check_known(f, [v for v in store.vendors(ws) if v.get("run_id") != run["id"]], store.STAFF, earlier, kind, run["vendor_id"], waiting), "No duplicate, blocked vendor or undeclared relationship.")
                 elif id == "outside":
                     if any(c["status"] in ("vendor", "reject") for c in checks): st.idle = True; st.done("Not started. Open items above must be resolved first.", [])
                     else:
-                        x = external.look_up(f, run["outside_tries"], kind); run["outside"] = x; run["outside_tries"] += 1; run["matrix"] = rules.matrix(f, ev, x, kind)
-                        asked = [n for n, s in (("the tax register", x["tax"]), ("the bank", x["bank"]), ("the sanctions lists", x["watch"])) if s["state"] != "n/a"]
-                        record(st, rules.check_outside(f, x), f"Confirmed with {rules.listed(asked)}.")
+                        x, n = None, 0
+                        while n < TRIES and (x is None or any(s["state"] == "down" for s in x.values())):  # most outages are short, so it is tried again before anybody is asked
+                            if n: time.sleep(0 if run["fast"] else min(PAUSE * 4, 4))
+                            x = external.look_up(f, run["outside_tries"], kind, x); run["outside_tries"] += 1; n += 1
+                        run["outside"] = x; run["matrix"] = rules.matrix(f, ev, x, kind)
+                        asked = [n for n, s in (("the tax register", x["tax"]), ("the PAN record", x["pan"]), ("the bank", x["bank"]), ("the sanctions lists", x["watch"])) if s["state"] != "n/a"]
+                        again_ = [rules.check("retried", "Automatic retry", "info", f"There was no answer at first. The details were confirmed on attempt {n}.")] if n > 1 and not any(s["state"] == "down" for s in x.values()) else []
+                        record(st, rules.check_outside(f, x) + again_, f"Confirmed with {rules.listed(asked)}.")
                 else:
                     n = len(checks); d = rules.decide(f, checks, run["round"], policy, kind, run["allowance"]); run["decision"] = d
                     if d["waiting_on"] == "vendor": run["asked_names"] = sorted({*run["asked_names"], *(c["id"] for c in checks if c["status"] == "vendor" and c["facts"].get("near"))})
@@ -243,10 +252,10 @@ def accept(run, id, detail, reason):
     return again(run, f"{acting.get()} accepted a difference: {detail} Reason: {reason}")
 
 
-CALL_FIRST = {"renamed", "explained", "near_name", "outside_off", "blocked_owner", "bank_blocked", "bank_no_name", "holder", "shared_account", "bank_real_name", "register_name", "register_missing", "outside_down", "third_party", "bank_country", "bank_change", "sanctions"}
+CALL_FIRST = {"renamed", "name_proof", "explained", "near_name", "outside_off", "blocked_owner", "bank_blocked", "bank_no_name", "holder", "shared_account", "bank_real_name", "register_name", "register_missing", "outside_down", "third_party", "bank_country", "bank_change", "sanctions"}
 
 
-ACCOUNT = {"renamed", "explained", "near_name", "bank_blocked", "holder", "third_party", "bank_country", "shared_account", "bank_real_name"}  # a different account could settle these
+ACCOUNT = {"renamed", "name_proof", "explained", "near_name", "bank_blocked", "holder", "third_party", "bank_country", "shared_account", "bank_real_name"}  # a different account could settle these
 
 
 def open_checks(run, *status): return [c for s in run["stages"] for c in s["checks"] if c["status"] in status]

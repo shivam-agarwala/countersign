@@ -11,8 +11,8 @@ STAGE = {
     "read": ("Reads the documents", "Every uploaded file is read and identified, including scans and photographs. AI helps to read a document when the text is unclear.", "The vendor is asked to upload the correct document or a clearer copy."),
     "identity": ("Confirms the tax identity", "The PAN entered by the vendor is the same as the PAN in the GSTIN. The type of business and the state also match.", "The vendor is asked to correct the GSTIN or the PAN. If both are invalid, the application is rejected."),
     "compare": ("Compares the form and documents", "The names and numbers in the form match the documents. The documents have not expired, and the tax registration is active.", "The vendor is asked to correct the form or upload the right document, or to explain why the details are right. If the tax registration is cancelled, the application is rejected."),
-    "bank": ("Checks the bank account", "The bank account is in the vendor's name and matches the proof of account. The IFSC belongs to a real branch.", "The vendor is asked to correct small mistakes. If the account belongs to someone else, a reviewer decides."),
-    "known": ("Searches our own records", "The vendor, its owners, phone number and bank account are compared with our existing vendors, blocked vendors and employees.", "If the PAN, tax number or bank account belongs to a blocked vendor, the application is rejected. Any other match is sent to a reviewer."),
+    "bank": ("Checks the bank account", "The bank account is in the vendor's name and matches the proof of account. The IFSC belongs to a real branch.", "The vendor is asked to correct the details, or to give an account in the name of the business. If the name is still different, a reviewer decides."),
+    "known": ("Searches our own records", "The vendor, its owners, phone number and bank account are compared with our existing vendors, blocked vendors and employees.", "If the PAN, tax number or bank account belongs to a blocked vendor, the application is rejected. A duplicate application is closed. Any other match is sent to a reviewer."),
     "outside": ("Confirms with outside records", "The tax register and the bank confirm the vendor's details, and the vendor is not on a sanctions list.", "If the name is slightly different, the vendor is asked to check it. If the details do not match or cannot be confirmed, a reviewer decides. If the tax registration is cancelled, the application is rejected."),
     "decide": ("Decides the result", "The results of all the checks are looked at together. If everything is fine, the vendor is approved.", "Depending on the problem, the application is sent back to the vendor, sent to a reviewer or rejected."),
 }
@@ -20,10 +20,10 @@ STAGE = {
 PERSON = [
     ("The payment could go to the wrong account", "Once a payment is made, it is difficult to recover. A reviewer confirms the bank account by phone before the first payment.", ["The bank has the account under another name", "The payment goes to a finance company or parent company", "Two vendors use the same bank account", "An existing vendor changes its bank account"]),
     ("The details match a blocked vendor, an employee or a sanctions list", "Two people can have the same name, and one office can share a phone number. For example, an owner named Harish Moorthy may not be the Harish Moorthy who owned a blocked company. A reviewer confirms this before a decision is made.", ["An owner or phone number matches a blocked vendor", "The bank account or phone number belongs to an employee", "A name is on a sanctions list", "A rejected vendor applies again"]),
-    ("The details could not be confirmed with outside records", "A vendor is approved only when we are sure about the details. If we do not have confirmation from the tax register or the bank, a reviewer verifies the details first, so that payments are not made wrongly.", ["The tax register or the bank does not respond", "The GSTIN is not found on the tax register", "The business is not registered for GST", "The vendor is outside India"]),
+    ("The details could not be confirmed with outside records", "A vendor is approved only when we are sure about the details. If we do not have confirmation from the tax register or the bank, a reviewer verifies the details first, so that payments are not made wrongly.", ["The tax register or the bank does not respond after three attempts", "The GSTIN is not found on the tax register", "The vendor is outside India"]),
     ("The vendor is unable to complete the application", "If the vendor cannot provide the required details or documents after repeated submissions, a reviewer calls them to understand the problem and help them complete the application.", ["Something is still missing or incorrect after three submissions", "The name is still different after the vendor was asked to correct it"]),
 ]
-TEAMS = [("Procurement", "Handles applications where a detail has to be confirmed. Examples are an overseas vendor, a vendor without GST registration, or a payment to a finance company."), ("Compliance", "Handles applications where there is a risk of fraud or a conflict of interest. Examples are a bank account in another name, or a match with a blocked vendor, an employee or a sanctions list.")]
+TEAMS = [("Procurement", "Handles applications where a detail has to be confirmed. Examples are an overseas vendor, a change of bank account, or a payment to a finance company."), ("Compliance", "Handles applications where there is a risk of fraud or a conflict of interest. Examples are a bank account in another name, or a match with a blocked vendor, an employee or a sanctions list.")]
 
 
 def process(): return {"stages": [{"id": i, "group": g} | dict(zip(("title", "checks", "wrong"), STAGE[i])) for i, _, g in pipeline.STAGES], "person": [dict(zip(("when", "why", "examples"), x)) for x in PERSON], "teams": TEAMS}
@@ -34,37 +34,37 @@ OUTCOMES = [
     ("approved", ["All required details and documents are provided", "The details match across the form and all the documents", "The tax register and the bank confirm the details"]),
     ("vendor", ["A detail or document is missing, incorrect or expired", "The vendor can correct it on their own", "All corrections are requested in one message"]),
     ("us", ["The payment could go to the wrong account", "The details match a blocked vendor, an employee or a sanctions list", "The details could not be confirmed with outside records"]),
-    ("rejected", ["The GSTIN and the PAN are both invalid", "The tax registration is cancelled or suspended", "The PAN, tax number or bank account belongs to a blocked vendor"]),
+    ("rejected", ["The GSTIN and the PAN are both invalid", "The tax registration is cancelled or suspended", "The PAN, tax number or bank account belongs to a blocked vendor", "The same business already has an open application"]),
 ]
 PRINCIPLES = [
     ("Approval", "An application is approved only when all the details are confirmed.", ["D17", "V20"]),
-    ("Confirmation from outside records", "If the tax register or the bank does not respond, the application is not approved until the details are confirmed.", ["V23", "V24"]),
+    ("Confirmation from outside records", "If the tax register or the bank does not respond, the system tries again. The application is not approved until the details are confirmed.", ["V23", "V24"]),
     ("Verification", "Every application is verified using the same fixed set of rules. These rules are listed on this page and in the FAQs.", ["A17"]),
     ("Payments", "The bank account must be in the vendor's name. Payment to a finance company or parent company needs a signed letter and confirmation by phone.", ["D14", "D19"]),
     ("Information shared with the vendor", "The vendor is told what to correct. Details from the bank's records, or a match with another vendor or an employee, are not shared with them.", ["D17", "V09"]),
     ("Reviewer decisions", "The reviewer gives a reason for every decision, and it is saved with the application. If a payment could be at risk, the reviewer also confirms that the details were verified separately.", ["B01", "V17"]),
 ]
-EDGES = [  # situation, how it ends, how the process adapts, and the test vendors that prove it. Cases that look alike and end differently stand together
-    ("Business has changed its name, and older documents show the earlier name", "us", "The vendor explains and attaches the certificate. If it shows both names, the older documents are accepted and one phone call is left.", ["D09"]),
-    ("Business says it changed its name, but the certificate does not show it", "us", "The explanation is not taken as proof. The reviewer is told exactly what is missing.", ["D13"]),
-    ("Sole proprietor is paid into a personal account", "approved", "The owner and the business are the same person in law, so the names do not have to match.", ["A03"]),
-    ("Private company is paid into a director's personal account", "us", "The company and the director are separate in law, so Compliance asks for an account in the company's name.", ["D14"]),
-    ("Same name, but one is an LLP and the other is a private company", "us", "They are two different legal entities, so Compliance contacts the company before any payment.", ["D15"]),
-    ("Name differs by one letter or one word", "vendor", "It may be a typing mistake, so the vendor gets one chance to correct or explain it. After that a reviewer decides.", ["D06", "D16", "D17"]),
+EDGES = [  # situation, how it ends, how it is handled, and the test vendors that prove it. Shown in four groups, by result
+    ("Business has changed its name, and the PAN card and bank still show the earlier name", "approved", "The vendor attaches the name change certificate. The tax register shows the new name and the PAN record shows the earlier one, for the same PAN, so the change is confirmed.", ["D09"]),
+    ("Small business is not registered for GST", "approved", "The form asks for a signed declaration in place of the GST certificate. The PAN record and the bank confirm the vendor.", ["V25"]),
+    ("Sole proprietor is paid into a personal account", "approved", "The owner and the business are the same person in law, so the account is accepted.", ["A03"]),
+    ("Existing vendor registers from another state", "approved", "The PAN is the same and the GSTIN is new, so it is added as a second registration and not treated as a duplicate.", ["A06"]),
     ("Owner is related to our employee and has declared it", "approved", "The application is decided on its documents, and the employee is kept out of decisions about this vendor.", ["A07"]),
-    ("Owner is related to our employee and has not declared it", "us", "Compliance checks why it was not declared and whether there is a conflict of interest.", ["V09", "V11"]),
-    ("Existing vendor registers from another state", "approved", "The PAN is the same and the GSTIN is new, so it is treated as a second registration and not as a duplicate.", ["A06"]),
-    ("Same business applies twice", "us", "One application is continued and the other is rejected.", ["V06"]),
-    ("Payment goes to a finance company, and its letter agrees", "us", "This is a normal arrangement, so it is allowed after a confirmation by phone.", ["D19"]),
-    ("Payment goes to a finance company, but its letter names someone else", "vendor", "The vendor is asked for a letter and an account that agree.", ["D20"]),
-    ("Blocked vendor applies again with the same PAN or bank account", "rejected", "The reason is recorded for Compliance and is not shared with the vendor.", ["V01", "V02"]),
-    ("Only the owner's name or the phone number matches a blocked vendor", "us", "Names repeat and phones are shared, so Compliance confirms it before anybody is refused.", ["V03", "V04"]),
-    ("Real company's documents with someone else's bank account", "us", "All the documents agree, but the bank shows another name. No payment is made until the company has been contacted.", ["V17"]),
+    ("Tax register or bank does not respond", "approved", "The system tries again by itself, and approves only after the details are confirmed.", ["V23"]),
+    ("Documents are uploaded in the wrong places, or all in one file", "approved", "Each page is identified from its contents and placed under the correct heading.", ["A05", "A18"]),
+    ("Bank document has an unfamiliar layout", "approved", "AI reads the document, and every value it reads must be found on the page.", ["A17"]),
+    ("Company gives a director's personal account", "vendor", "The company and the director are separate in law. The vendor is asked for an account in the company's name.", ["D14"]),
+    ("Private company gives the account of an LLP with the same name", "vendor", "They are two different legal entities. The vendor is asked for the private company's own account.", ["D15"]),
+    ("Name differs by one letter or one word", "vendor", "The vendor is asked to correct the name, or to explain it with proof.", ["D06", "D16", "D17"]),
+    ("Business says it changed its name, but the certificate does not show it", "vendor", "The vendor is asked for a document that shows both names.", ["D13"]),
+    ("GSTIN and PAN are both valid, but belong to two businesses", "vendor", "A GSTIN contains the PAN of its owner, so the difference is found immediately. The vendor is asked for the correct number.", ["D01"]),
+    ("Real company's documents with someone else's bank account", "us", "All the documents agree, but the bank shows another name. Compliance contacts the company before any payment is made.", ["V17"]),
+    ("Existing vendor asks to change its bank account", "us", "This is a common type of fraud. The change is confirmed on the phone number already on record.", ["B01"]),
+    ("Owner is related to our employee and has not declared it", "us", "The bank account matches our staff records. Compliance checks for a conflict of interest.", ["V09", "V11"]),
+    ("Only the owner's name or the phone number matches a blocked vendor", "us", "Two people can have the same name, so Compliance confirms the match before a decision is made.", ["V03", "V04"]),
+    ("Blocked vendor applies again under a new name", "rejected", "The PAN or the bank account is the same as the blocked vendor's. The vendor is not told the reason.", ["V01", "V02"]),
     ("GST certificate says active, but the registration is cancelled", "rejected", "The tax register is more up to date than the certificate, so the register is followed.", ["V14"]),
-    ("Small business is not registered for GST", "us", "The form asks for a signed declaration instead of the GST certificate, and a reviewer confirms the exemption.", ["V25"]),
-    ("Documents are uploaded in the wrong places, or all in one file", "approved", "Each page is identified from its contents and placed correctly. The vendor is not asked to do it again.", ["A05", "A18"]),
-    ("Bank document has a layout that was never seen before", "approved", "AI reads it, every value has to be found on the page, and the same rules decide.", ["A17"]),
-    ("Existing vendor changes its bank account, and everything matches", "us", "This is a common type of fraud, so we call the phone number already on record.", ["B01"]),
+    ("Same business applies twice", "rejected", "The second application is closed as a duplicate, and the vendor continues with the first one.", ["V06"]),
 ]
 def expected(c): return c["waiting"] or c["status"]
 def numbers(): return {c["id"]: c for c in CASES.values()}
@@ -77,13 +77,14 @@ WHY = {  # why a reviewer is needed for each reason
     "bank_real_name": "The proof of account shows one name and the bank's records show another.", "bank_blocked": "The bank does not accept payments to this account.", "bank_no_name": "The bank could not confirm who owns the account.",
     "register_name": "The vendor may be using the tax number of another company.", "register_missing": "The certificate may be false, or the tax register may not be updated yet.", "bank_country": "Some groups of companies do this for a valid reason, but it is also a common sign of fraud.",
     "third_party": "The payment goes to another company, so the arrangement has to be confirmed.", "traceable": "A value was read that could not be found on the document.", "rounds": "The vendor could not complete the application after three submissions and may need help.",
-    "outside_off": "The details have not been confirmed with the tax register or the bank.", "outside_down": "The details cannot be confirmed until the service is available again.", "no_gstin": "There is no register where the exemption can be checked.",
-    "bank_change": "Fraudsters often send a false request to change a vendor's bank account.", "renamed": "The documents support the change of name, and the bank account still has to be confirmed before the first payment.", "explained": "An explanation alone is not proof.", "twin": "Only one application should be continued for each business.", "signoff": "Bank accounts outside India cannot be confirmed automatically.",
+    "outside_off": "The details have not been confirmed with the tax register or the bank.", "outside_down": "The service did not respond after three attempts, so the details are not confirmed.",
+    "bank_change": "Fraudsters often send a false request to change a vendor's bank account.", "renamed": "The certificate shows both names, but the PAN record does not confirm the earlier one.", "name_proof": "The vendor was asked for proof of the earlier name, and the document still does not show it.", "explained": "The vendor has explained a difference, and the explanation has to be confirmed.", "twin": "The bank account or the email is different from the first application, so one of them may not be genuine.", "signoff": "Bank accounts outside India cannot be confirmed automatically.",
 }
 NEXT = {"bank_change": "Call the vendor on the phone number already on record. Do not use a number given in the request.", "signoff": "Confirm the company on its national register and the account with the vendor, then approve.", "rounds": "Call the vendor to understand the problem, and ask for the details again if needed.", "near_name": "Confirm the exact name with the bank or by phone. Approve only if it is the same business."}  # decided case by case in the rules, so said here in general
+LATER = {"explained", "name_proof", "renamed", "outside_down", "twin"}  # reasons that reach a reviewer only after the vendor or the system has tried
 FIX = [  # what goes back to the vendor, in the vendor's order
     ("On the form", {"complete", "format", "branch", "state", "identity", "entity", "same_account"}), ("With a document", {"missing_document", "wrong_document", "unreadable", "expired", "holder_missing", "paper_name", "payee_letter"}),
-    ("Form and documents differ", {"tax_number", "tax_name", "pan_number", "pan_name", "bank_account_number", "bank_bank_code", "bank_holder", "msme", "near_name", "bank_invalid"})]
+    ("Form and documents differ", {"tax_number", "tax_name", "pan_number", "pan_name", "bank_account_number", "bank_bank_code", "bank_holder", "msme", "near_name", "bank_invalid", "holder", "name_proof"})]
 
 
 def rules():
@@ -93,7 +94,7 @@ def rules():
         if c["lead"]: by.setdefault((expected(c), c["lead"]), []).append(c["id"])
     order = list(R.WORRIES); w = lambda i: R.WORRIES[i]; ends = lambda e: sorted((i for x, i in by if x == e), key=order.index); p = store.POLICY
     return {"outcomes": OUTCOMES, "principles": [dict(zip(("title", "text", "cases"), x)) for x in PRINCIPLES], "edges": [dict(zip(("title", "end", "text", "cases"), x)) for x in EDGES], "teams": TEAMS,
-            "person": [{"title": w(i)[0], "owner": w(i)[1], "why": WHY[i], "action": NEXT.get(i) or w(i)[2], "cases": by["us", i]} for i in ends("us")],
+            "person": [{"title": w(i)[0], "owner": w(i)[1], "why": WHY[i], "action": NEXT.get(i) or w(i)[2], "cases": by.get(("us", i), [])} for i in sorted({*ends("us"), *LATER}, key=order.index)],
             "vendor": [{"title": t, "items": [w(i)[0] for i in ends("vendor") if i in ids]} for t, ids in FIX],
             "documents": [{"name": Q.DOCS[s][0], "accepted": Q.DOCS[s][1], "who": x} for s, x in Q.WHO.items()],
             "limits": [("Submissions before we call the vendor", p["max_rounds"]), ("Reminder to the vendor", f"after {p['remind_after_days']} days"), ("Our reply when under review", f"within {p['review_days']} working days"), ("Pages per file", p["max_pages"]), ("File size", "10 MB")]}
@@ -139,11 +140,11 @@ FAQ = {
         ("What if a name is spelt slightly differently?", "The vendor is asked to correct it, even if only one letter is different. It may be a typing mistake, or it may be a different business.", "vendor", ["D06", "D07", "D16"]),
         ("What if a document belongs to a different business?", "The vendor is told whose document it is and asked for their own.", "vendor", ["D05", "D22"]),
         ("What if the documents match, but the name in the bank's records is slightly different?", "The vendor is asked to re-enter the details carefully. They are not told which name the bank has, because this could help someone who is attempting fraud.", "vendor", ["D17"]),
-        ("What if the vendor's details are right and an old document is wrong?", "The vendor can say so, give the reason and attach proof. If the business changed its name and the certificate shows both names, documents in the earlier name are accepted. A reviewer then confirms by phone.", "us", ["D09"]),
-        ("What if the vendor says the name changed but cannot prove it?", "The explanation goes to a reviewer, who is told that the document does not show both names.", "us", ["D13"]),
+        ("What if the vendor's details are right and an old document is wrong?", "The vendor can say so, give the reason and attach proof. If the business changed its name and the certificate shows both names, documents in the earlier name are accepted. The application is approved if the tax register shows the new name and the PAN record shows the earlier one.", "approved", ["D09"]),
+        ("What if the vendor says the name changed but cannot prove it?", "The vendor is asked for a document that shows both names. If the second document does not show them either, a reviewer decides.", "vendor", ["D13"]),
         ("What if the name still differs after the vendor replies?", "It goes to a reviewer, who confirms with the bank or by phone before deciding.", "us", ["D18"]),
-        ("Can a company be paid into a director's personal account?", "Not automatically. A reviewer asks for an account in the company's name or for evidence.", "us", ["D14"]),
-        ("Ashwell Provisions LLP and Ashwell Provisions Pvt Ltd. Are they the same?", "No. They are two legal entities, so this goes to a reviewer.", "us", ["D15"]),
+        ("Can a company be paid into a director's personal account?", "No. The vendor is asked for an account in the company's name.", "vendor", ["D14"]),
+        ("Ashwell Provisions LLP and Ashwell Provisions Pvt Ltd. Are they the same?", "No. They are two legal entities, so the vendor is asked for an account of the company that applied.", "vendor", ["D15"]),
         ("Can we pay a finance company or a parent company instead?", "Yes, with a signed letter that names the same company as the account, and after a phone call.", "us", ["D19"]),
         ("What if the letter names somebody else?", "The vendor is asked for a letter and an account that agree.", "vendor", ["D20"]),
         ("What if the bank account is in another country?", "Compliance assesses the reason. It is common in groups of companies, and also in fraud.", "us", ["D21"]),
@@ -153,7 +154,7 @@ FAQ = {
         ("What if a blocked vendor comes back under a new name?", "If the PAN, the tax number or the bank account is the same, the application is rejected. The reason stays with Compliance.", "rejected", ["V01", "V02"]),
         ("What if only the phone or an owner is the same as a blocked vendor?", "Compliance reviews it. Two people can have the same name and phone numbers can be shared, so this has to be confirmed.", "us", ["V03", "V04"]),
         ("What if a rejected vendor applies again?", "Compliance compares it with the earlier application, even if the bank account has changed.", "us", ["V05"]),
-        ("What if the same business applies twice?", "If the first application is still open, the second one goes to a reviewer, who continues with one and rejects the other.", "us", ["V06"]),
+        ("What if the same business applies twice?", "If the tax number, bank account and email are the same, the second application is closed and the vendor continues with the first. If the bank account or the email is different, a reviewer finds out which one is genuine.", "rejected", ["V06"]),
         ("What if the business is already our vendor?", "No second record is created. If the bank account differs, it is handled as a bank account change.", "us", ["V07"]),
         ("What if two vendors use the same bank account?", "Compliance establishes how they are connected before either is paid there.", "us", ["V08"]),
         ("How do we notice an employee behind a vendor?", "Accounts, phone numbers and names are compared with staff records. A link that was not declared goes to Compliance.", "us", ["V09", "V10", "V11", "V12"]),
@@ -163,9 +164,9 @@ FAQ = {
         ("What if the bank does not know the account?", "The vendor is asked to check the number and send a new proof.", "vendor", ["V18"]),
         ("What if the bank restricts the account, or gives no name?", "A reviewer decides, because the bank has not confirmed who would be paid.", "us", ["V19", "V20"]),
         ("What if a name is on a sanctions list?", "Compliance compares the date of birth and address. Many people share the same name, so a match has to be confirmed.", "us", ["V21", "V22"]),
-        ("What if the tax register or the bank does not answer?", "The application is not approved until the details are confirmed. A reviewer can run the checks again when the service is available.", "us", ["V23"]),
+        ("What if the tax register or the bank does not answer?", "The system tries up to three times. If there is still no answer, a reviewer runs the checks again when the service is available. An application is never approved without confirmation.", "approved", ["V23"]),
         ("What happens while no verification service is connected?", "Every new Indian vendor goes to a reviewer, who confirms the GSTIN and the account holder by hand.", "us", ["V24"]),
-        ("Can a business without GST register?", "Yes, with a signed declaration. A reviewer confirms the exemption.", "us", ["V25"]),
+        ("Can a business without GST register?", "Yes, with a signed declaration. The PAN record is checked in place of the tax register.", "approved", ["V25"]),
         ("Can overseas vendors be approved automatically?", "No. Bank accounts outside India cannot be confirmed automatically, so a reviewer gives the final approval.", "us", ["V26", "V27"]),
     ],
     "Bank account changes": [
