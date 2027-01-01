@@ -92,8 +92,8 @@ def rules():
     by = {}
     for c in CASES.values():
         if c["lead"]: by.setdefault((expected(c), c["lead"]), []).append(c["id"])
-    order = list(R.WORRIES); w = lambda i: R.WORRIES[i]; ends = lambda e: sorted((i for x, i in by if x == e), key=order.index); p = store.POLICY
-    return {"outcomes": OUTCOMES, "principles": [dict(zip(("title", "text", "cases"), x)) for x in PRINCIPLES], "edges": [dict(zip(("title", "end", "text", "cases"), x)) for x in EDGES], "teams": TEAMS,
+    keys = {c["id"]: k for k, c in CASES.items()}; order = list(R.WORRIES); w = lambda i: R.WORRIES[i]; ends = lambda e: sorted((i for x, i in by if x == e), key=order.index); p = store.POLICY
+    return {"outcomes": OUTCOMES, "principles": [dict(zip(("title", "text", "cases"), x)) for x in PRINCIPLES], "edges": [dict(zip(("title", "end", "text", "cases"), x)) | {"tests": [{"id": i, "key": keys[i]} for i in x[3]]} for x in EDGES], "teams": TEAMS,
             "person": [{"title": w(i)[0], "owner": w(i)[1], "why": WHY[i], "action": NEXT.get(i) or w(i)[2], "cases": by.get(("us", i), [])} for i in sorted({*ends("us"), *LATER}, key=order.index)],
             "vendor": [{"title": t, "items": [w(i)[0] for i in ends("vendor") if i in ids]} for t, ids in FIX],
             "documents": [{"name": Q.DOCS[s][0], "accepted": Q.DOCS[s][1], "who": x} for s, x in Q.WHO.items()],
